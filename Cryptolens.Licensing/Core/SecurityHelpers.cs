@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,7 +15,7 @@ namespace SKM.V3.Internal
     public class SecurityMethods
     {
 
-#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48)
+#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48 || NET10_0_OR_GREATER)
         public static VerificationResult VerifyObject(string signature, RSA rsa)
         {
             if (string.IsNullOrEmpty(signature))
@@ -35,7 +35,7 @@ namespace SKM.V3.Internal
         }
 #endif
 
-#if (NETSTANDARD2_0 || NET47 || NET471 || NET48)
+#if (NETSTANDARD2_0 || NET47 || NET471 || NET48 || NET10_0_OR_GREATER)
 
         /// <summary>
         /// Retrieves the public key parameters from XML string. Used for compatibility with .NET Framework ToXMLString.
