@@ -183,3 +183,9 @@ public void TestingHashes()
     string machineID2 = SKGL.SKM.getMachineCode(SKGL.SKM.getSHA1);
 }
 ```
+
+## Devolens License Server ML-DSA pilot
+
+With .NET 10 and a supported OS crypto provider, use `SKM.V3.Methods.LicenseServerMlDsa.Activate` or `GetKey` to obtain the response. Save it for offline use and call `LicenseServerMlDsa.Verify` with the pinned server public key, expected product ID and license key.
+
+Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.

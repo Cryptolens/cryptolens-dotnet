@@ -1,4 +1,4 @@
-﻿using SKM.V3;
+using SKM.V3;
 
 using SKM.V3.Models;
 using System;
@@ -270,7 +270,7 @@ namespace SKM.V3.Methods
 
         public static OSType GetPlatform()
         {
-#if (NETSTANDARD2_0 || NET471 || NET48)
+#if (NETSTANDARD2_0 || NET471 || NET48 || NET10_0_OR_GREATER)
             if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux))
             {
                 return OSType.Linux;

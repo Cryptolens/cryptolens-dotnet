@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -949,7 +949,7 @@ namespace SKM.V3.Models
         /// </summary>
         public string Signature { get; set; }
 
-#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48)
+#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48 || NET10_0_OR_GREATER)
         /// <summary>
         /// Verifies the integrity of the object (eg. it has not been changed since it was generated on the server).
         /// </summary>
