@@ -154,7 +154,9 @@ namespace SKM.V3.Internal
             }
             catch
             {
-#if NETSTANDARD2_0
+#if NET10_0_OR_GREATER
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+#elif NETSTANDARD2_0
                 //hack because of this: https://github.com/dotnet/corefx/issues/10361
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 {
