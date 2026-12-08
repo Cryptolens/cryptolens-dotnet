@@ -189,3 +189,32 @@ public void TestingHashes()
 With .NET 10 and a supported OS crypto provider, use `SKM.V3.Methods.LicenseServerMlDsa.Activate` or `GetKey` to obtain the response. Save it for offline use and call `LicenseServerMlDsa.Verify` with the pinned server public key, expected product ID and license key.
 
 Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
+
+## ML-DSA delegated login
+
+On .NET 10 with an ML-DSA-capable system provider, use `UserAccount.GetLicenseKeysMlDsa` for customer login. Pass the vendor access token with **GetToken** permission and the vendor's trusted ML-DSA publisher public key in SubjectPublicKeyInfo PEM format.
+
+```csharp
+var result = UserAccount.GetLicenseKeysMlDsa(
+    machineCode, vendorAccessToken, "My App", 30, publisherPublicKeyPem, existingToken);
+```
+
+The method opens the dashboard for the first authorization, signs the challenge with ML-DSA-44, and verifies the signed `MLDsaLicenseKeysV1` collection. Save `result.LicenseKeyToken` securely and pass it as `existingToken` to skip browser authorization next time. Check `result.Error` before using `result.Licenses`.
+
+The SDK checks the signature, device list and response timestamp. It accepts responses signed in the last five minutes and allows up to 30 seconds of clock skew into the future. Each license is returned as authenticated JSON so fields hidden by access-token restrictions stay absent. Apply your application's product, expiry and feature rules to the claims. `UserAccount.GetLicenseKeys` continues to use RSA.
+
+### Post-quantum offline usage uploads
+
+With .NET 10 and ML-KEM support, copy the **ML-KEM Offline Usage Public Key** from the Devolens Security page. Store the batch ID and entries with your offline usage data so retries can reuse them.
+
+```csharp
+var upload = OfflineUsageMlKem.CreateUpload(publicKeyPem, productId, licenseKey, batchId,
+    new[] { (DataObjectId: 42L, Increment: 3) });
+var result = Data.UploadValues(accessToken, upload);
+```
+
+### Verifying ML-DSA activation files
+
+Call `LicenseServerMlDsa.VerifyActivationFile` with the downloaded `.skm` path, the trusted publisher public key in SubjectPublicKeyInfo PEM, the expected product ID, and the expected license key. The file loader accepts files up to 8 MiB and returns the verified license claims.
+
+For a response signed by a local License Server, use `LicenseServerMlDsa.Verify` with the trusted License Server response public key. If the server forwards a hosted response, verify it with the trusted publisher public key. Apply the application's expiry, machine, and lease rules to the authenticated claims.

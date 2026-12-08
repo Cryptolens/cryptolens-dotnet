@@ -55,8 +55,51 @@ namespace SKM.V3.Methods
         /// </summary>
         public static JObject Verify(SignedResponse response, string trustedPublicKeyPem, int productId, string licenseKey)
         {
-            ArgumentNullException.ThrowIfNull(response);
             ArgumentException.ThrowIfNullOrWhiteSpace(licenseKey);
+            var signed = VerifySignedPayload(response, trustedPublicKeyPem, Format);
+            if (!(signed["license"] is JObject license) ||
+                license["ProductId"]?.Type != JTokenType.Integer || (int)license["ProductId"] != productId ||
+                license["Key"]?.Type != JTokenType.String || (string)license["Key"] != licenseKey)
+            {
+                throw new CryptographicException("The signed license claims do not match the request.");
+            }
+
+            return license;
+        }
+
+        /// <summary>
+        /// Loads a hosted .skm activation file and verifies it with the trusted publisher key.
+        /// Apply expiry, machine and other license rules to the returned claims.
+        /// </summary>
+        public static JObject VerifyActivationFile(string path, string trustedPublisherKeyPem, int productId, string licenseKey)
+        {
+            using var file = File.OpenRead(path);
+            if (file.Length > 8 * 1024 * 1024)
+                throw new InvalidDataException("The activation file exceeds 8 MiB.");
+
+            var bytes = new byte[(int)file.Length];
+            file.ReadExactly(bytes);
+            if (file.ReadByte() != -1)
+                throw new InvalidDataException("The activation file changed while it was being read.");
+
+            using var json = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
+            using var reader = new JsonTextReader(json) { DateParseHandling = DateParseHandling.None };
+            var envelope = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+            if (reader.Read() || envelope["result"]?.Type != JTokenType.Integer || (long)envelope["result"] != 0 ||
+                envelope["signedPayload"]?.Type != JTokenType.String || envelope["signature"]?.Type != JTokenType.String)
+                throw new CryptographicException("The activation file does not contain an ML-DSA license.");
+
+            return Verify(new SignedResponse
+            {
+                Result = ResultType.Success,
+                SignedPayload = (string)envelope["signedPayload"],
+                Signature = (string)envelope["signature"]
+            }, trustedPublisherKeyPem, productId, licenseKey);
+        }
+
+        internal static JObject VerifySignedPayload(SignedResponse response, string trustedPublicKeyPem, string format)
+        {
+            ArgumentNullException.ThrowIfNull(response);
             if (response.Result != ResultType.Success)
                 throw new InvalidOperationException(response.Message ?? "The License Server request failed.");
 
@@ -80,15 +123,14 @@ namespace SKM.V3.Methods
             using var json = new StringReader(new UTF8Encoding(false, true).GetString(payload));
             using var reader = new JsonTextReader(json) { DateParseHandling = DateParseHandling.None };
             var signed = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
-            if ((string)signed["format"] != Format || (string)signed["algorithm"] != "ML-DSA-44" ||
-                (string)signed["keyId"] != keyId || !(signed["license"] is JObject license) ||
-                license["ProductId"]?.Type != JTokenType.Integer || (int)license["ProductId"] != productId ||
-                license["Key"]?.Type != JTokenType.String || (string)license["Key"] != licenseKey)
+            if (reader.Read() || signed["format"]?.Type != JTokenType.String || (string)signed["format"] != format ||
+                signed["algorithm"]?.Type != JTokenType.String || (string)signed["algorithm"] != "ML-DSA-44" ||
+                signed["keyId"]?.Type != JTokenType.String || (string)signed["keyId"] != keyId)
             {
                 throw new CryptographicException("The signed license claims do not match the request.");
             }
 
-            return license;
+            return signed;
         }
 
         /// <summary>The transport envelope to save for offline verification.</summary>

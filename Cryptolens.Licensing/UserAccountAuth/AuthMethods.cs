@@ -1,4 +1,8 @@
 ﻿using System;
+#if NET10_0_OR_GREATER
+using System.Buffers.Binary;
+using System.Threading;
+#endif
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
@@ -144,7 +148,71 @@ namespace SKM.V3.Internal
             return Convert.ToInt32(data[0]);
         }
 
-        private static void OpenBrowser(string url)
+#if NET10_0_OR_GREATER
+        internal static GetTokenResult GetMlDsaToken(string machineCode, string token, string appName, int expires,
+            Action<string> openBrowser)
+        {
+            var authorizationToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(30));
+            using var signingKey = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
+#pragma warning disable SYSLIB5006
+            var publicKey = signingKey.ExportMLDsaPublicKey();
+#pragma warning restore SYSLIB5006
+            var approval = new AuthorizeAppModel
+            {
+                AuthorizationToken = authorizationToken,
+                PublicKey = Convert.ToBase64String(publicKey),
+                Scope = JsonConvert.SerializeObject(new { GetLicenseKeys = true }),
+                VendorAppName = appName,
+                Expires = expires,
+                TokenId = GetTokenId(token),
+                MachineCode = machineCode,
+                DeviceName = Environment.GetEnvironmentVariable("COMPUTERNAME") ?? Environment.GetEnvironmentVariable("HOSTNAME"),
+                Algorithm = SignatureAlgorithm.ML_DSA_44
+            };
+            openBrowser("https://app.cryptolens.io/User/AuthorizeApp/?" + GetQueryString(approval));
+
+            var query = new GetChallengeModel { AuthorizationToken = authorizationToken };
+            for (var attempt = 0; attempt < 100; attempt++)
+            {
+                var response = HelperMethods.SendRequestToWebAPI3<GetChallengeResult>(query, "auth/GetChallenge", token);
+                if (response?.Result == ResultType.Success)
+                    return RedeemMlDsaChallenge(response, signingKey, authorizationToken, token);
+
+                if (response?.Message != "The authorization request could not be found.")
+                    return new GetTokenResult { Result = ResultType.Error, Message = response?.Message ?? "Could not retrieve the authorization challenge." };
+
+                Thread.Sleep(3000);
+            }
+
+            return new GetTokenResult { Result = ResultType.Error, Message = "Timeout reached while waiting for authorization." };
+        }
+
+        private static GetTokenResult RedeemMlDsaChallenge(GetChallengeResult response, MLDsa signingKey,
+            string authorizationToken, string token)
+        {
+            Span<byte> payload = stackalloc byte[38];
+            var challenge = payload[..30];
+            if (response.Algorithm != SignatureAlgorithm.ML_DSA_44 ||
+                response.Challenge == null || !Convert.TryFromBase64String(response.Challenge, challenge, out var length) ||
+                length != challenge.Length)
+            {
+                return new GetTokenResult { Result = ResultType.Error, Message = "The ML-DSA authorization challenge was invalid." };
+            }
+
+            var date = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            BinaryPrimitives.WriteInt64LittleEndian(payload[challenge.Length..], date);
+            var signature = new byte[2420];
+            signingKey.SignData(payload, signature, "DevolensDelegatedAccessTokenV1"u8);
+            return HelperMethods.SendRequestToWebAPI3<GetTokenResult>(new GetTokenModel
+            {
+                AuthorizationToken = authorizationToken,
+                SignedChallenge = Convert.ToBase64String(signature),
+                Date = date
+            }, "auth/GetToken", token);
+        }
+#endif
+
+        internal static void OpenBrowser(string url)
         {
             //Credits to https://brockallen.com/2016/09/24/process-start-for-urls-on-net-core/
 

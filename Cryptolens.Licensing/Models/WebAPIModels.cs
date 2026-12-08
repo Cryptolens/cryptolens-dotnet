@@ -1126,6 +1126,7 @@ namespace SKM.V3.Models
     public class UploadValuesToKeyModel : KeyLockModel
     {
         public string Data { get; set; }
+        public string DataFormat { get; set; }
     }
 
 

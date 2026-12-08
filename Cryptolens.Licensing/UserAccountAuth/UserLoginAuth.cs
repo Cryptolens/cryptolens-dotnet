@@ -19,7 +19,7 @@ namespace SKM.V3.Accounts
     /// customer licenses. Note, you need to make sure that the customer has an existing
     /// SKM account that has been associated with the customer object in your account.
     /// </summary>
-    public class UserAccount
+    public partial class UserAccount
     {
 
         /// <summary>
