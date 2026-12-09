@@ -86,7 +86,6 @@ namespace SKM.V3.Models
     internal class GetChallengeResult : BasicResult
     {
         public string Challenge { get; set; }
-        public SignatureAlgorithm? Algorithm { get; set; }
     }
 
     internal class AuthorizeAppModel
@@ -105,8 +104,7 @@ namespace SKM.V3.Models
 
     internal enum SignatureAlgorithm
     {
-        RSA_2048 = 0,
-        ML_DSA_44 = 1
+        RSA_2048 = 0
     }
 
     public class Scope
