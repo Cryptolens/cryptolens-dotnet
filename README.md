@@ -190,16 +190,6 @@ With .NET 10 and a supported OS crypto provider, use `SKM.V3.Methods.LicenseServ
 
 Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
 
-## Post-quantum offline usage uploads
-
-With .NET 10 and ML-KEM support, copy the **ML-KEM Offline Usage Public Key** from the Devolens Security page. Store the batch ID and entries with your offline usage data so retries can reuse them.
-
-```csharp
-var upload = OfflineUsageMlKem.CreateUpload(publicKeyPem, productId, licenseKey, batchId,
-    new[] { (DataObjectId: 42L, Increment: 3) });
-var result = Data.UploadValues(accessToken, upload);
-```
-
 ## Verifying ML-DSA activation files
 
 Call `LicenseServerMlDsa.VerifyActivationFile` with the downloaded `.skm` path, the trusted publisher public key in SubjectPublicKeyInfo PEM, the expected product ID, and the expected license key. The file loader accepts files up to 8 MiB and returns the verified license claims.
