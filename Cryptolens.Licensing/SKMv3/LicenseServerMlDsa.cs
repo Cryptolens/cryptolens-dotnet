@@ -114,7 +114,10 @@ namespace SKM.V3.Methods
 
             // These key import and export methods are experimental in .NET 10.
 #pragma warning disable SYSLIB5006
-            using var publicKey = MLDsa.ImportFromPem(trustedPublicKeyPem);
+            var keyText = trustedPublicKeyPem.Trim();
+            using var publicKey = keyText.Contains("-----BEGIN ", StringComparison.Ordinal)
+                ? MLDsa.ImportFromPem(keyText)
+                : MLDsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(keyText));
             var keyId = Convert.ToHexString(SHA256.HashData(publicKey.ExportSubjectPublicKeyInfo())).ToLowerInvariant();
 #pragma warning restore SYSLIB5006
             if (publicKey.Algorithm != MLDsaAlgorithm.MLDsa44 || !publicKey.VerifyData(payload, signature))
@@ -140,7 +143,7 @@ namespace SKM.V3.Methods
             public string Signature { get; set; }
         }
 
-        private static string ValidateServerUrl(string serverUrl)
+        internal static string ValidateServerUrl(string serverUrl)
         {
             if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var address) ||
                 (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp) ||

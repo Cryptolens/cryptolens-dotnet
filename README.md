@@ -190,7 +190,24 @@ With .NET 10 and a supported OS crypto provider, use `SKM.V3.Methods.LicenseServ
 
 Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
 
-## Verifying ML-DSA activation files
+## Choose the signature algorithm in configuration
+
+The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
+
+The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
+
+```csharp
+using SKM.V3.Methods;
+
+var client = new ConfiguredKey(Environment.GetEnvironmentVariable("DEVOLENS_PUBLIC_KEY"),
+    LicenseSignatureAlgorithm.MlDsa44);
+var token = Environment.GetEnvironmentVariable("DEVOLENS_TOKEN");
+var key = Environment.GetEnvironmentVariable("DEVOLENS_LICENSE_KEY");
+var claims = client.Activate(token, 1234, key, machineCode);
+var current = client.GetKey(token, 1234, key);
+```
+
+### Verifying ML-DSA activation files
 
 Call `LicenseServerMlDsa.VerifyActivationFile` with the downloaded `.skm` path, the trusted publisher public key in SubjectPublicKeyInfo PEM, the expected product ID, and the expected license key. The file loader accepts files up to 8 MiB and returns the verified license claims.
 
