@@ -885,6 +885,9 @@ namespace SKM.V3.Models
         public string LicenseKey { get; set; }
         public string Signature { get; set; }
 
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string SignedPayload { get; set; }
+
         /// <summary>
         /// Metadata related to the license key. Note, this will not always contain value.
         /// Please see remarks for more information.

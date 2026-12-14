@@ -11,7 +11,8 @@ namespace SKM.V3.Methods
     public enum LicenseSignatureAlgorithm
     {
         Rsa,
-        MlDsa44
+        MlDsa44,
+        Auto
     }
 
     /// <summary>Activate and retrieve licenses with a pinned signing key.</summary>
@@ -21,10 +22,26 @@ namespace SKM.V3.Methods
         private readonly string serverUrl;
         private readonly LicenseSignatureAlgorithm algorithm;
 
-        public ConfiguredKey(string publicKey, LicenseSignatureAlgorithm algorithm = LicenseSignatureAlgorithm.Rsa,
+        public ConfiguredKey(string publicKey, LicenseSignatureAlgorithm algorithm = LicenseSignatureAlgorithm.Auto,
             string serverUrl = "https://api.cryptolens.io")
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(publicKey);
+            if (algorithm == LicenseSignatureAlgorithm.Auto)
+            {
+                if (publicKey.TrimStart().StartsWith("<", StringComparison.Ordinal))
+                {
+                    algorithm = LicenseSignatureAlgorithm.Rsa;
+                }
+                else
+                {
+                    using var key = LicenseServerMlDsa.ReadPublicKey(publicKey);
+                    if (key.Algorithm != MLDsaAlgorithm.MLDsa44)
+                        throw new CryptographicException("A trusted ML-DSA-44 public key is required.");
+
+                    algorithm = LicenseSignatureAlgorithm.MlDsa44;
+                }
+            }
+
             if (algorithm != LicenseSignatureAlgorithm.Rsa && algorithm != LicenseSignatureAlgorithm.MlDsa44)
                 throw new ArgumentOutOfRangeException(nameof(algorithm));
 

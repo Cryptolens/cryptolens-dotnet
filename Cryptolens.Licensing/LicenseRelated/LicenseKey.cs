@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using SKM.V3.Internal;
 using SKM.V3.Methods;
 using SKM.V3.Models;
@@ -195,6 +195,30 @@ namespace SKM.V3
             if (response == null || response.Result == ResultType.Error)
             {
                 return null;
+            }
+
+            if (response.SignedPayload != null)
+            {
+#if NET10_0_OR_GREATER
+                if (string.IsNullOrWhiteSpace(RSAPubKey) || RSAPubKey.TrimStart().StartsWith("<", StringComparison.Ordinal))
+                    return null;
+
+                try
+                {
+                    var claims = LicenseServerMlDsa.VerifySavedClaims(response, RSAPubKey);
+                    var verified = claims.ToObject<LicenseKeyPI>().ToLicenseKey();
+                    verified.RawResponse = response;
+                    return verified;
+                }
+                catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
+                    ex is FormatException || ex is JsonException || ex is InvalidOperationException ||
+                    ex is PlatformNotSupportedException || ex is System.IO.IOException || ex is OverflowException)
+                {
+                    return null;
+                }
+#else
+                return null;
+#endif
             }
 
             var licenseBytes = Convert.FromBase64String(response.LicenseKey);

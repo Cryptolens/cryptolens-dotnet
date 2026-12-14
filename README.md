@@ -192,19 +192,32 @@ Request the pilot format from the on-premises License Server with `LicenseFormat
 
 ## Choose the signature algorithm in configuration
 
-The configured Activate and GetKey methods return verified claims. RSA is the default and uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
+On .NET 10, the existing `LicenseKey.LoadFromString` and `LoadFromFile` extension
+methods also accept an ML-DSA-44 public key in the `RSAPubKey` argument. The
+legacy license model requires the expiry, block status, and machine limit claims.
+`SaveAsString` preserves the signed response for offline verification.
+
+The configured Activate and GetKey methods return verified claims. When the algorithm option is omitted, the configured client detects it from the public key. RSA uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
 
 The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
 
+`ConfiguredKey` and the existing offline loader select the algorithm from the trusted key. Use RSA XML for RSA or a PEM or one-line ML-DSA-44 key on .NET 10. Check the loaded license for `null` and compare its product ID and license key to the expected values.
+
+Call the operation you need. Activate can assign a device, GetKey reads the license, and loading a file works offline.
+
 ```csharp
+using SKM.V3;
 using SKM.V3.Methods;
 
-var client = new ConfiguredKey(Environment.GetEnvironmentVariable("DEVOLENS_PUBLIC_KEY"),
-    LicenseSignatureAlgorithm.MlDsa44);
+var publicKey = Environment.GetEnvironmentVariable("DEVOLENS_PUBLIC_KEY");
 var token = Environment.GetEnvironmentVariable("DEVOLENS_TOKEN");
 var key = Environment.GetEnvironmentVariable("DEVOLENS_LICENSE_KEY");
-var claims = client.Activate(token, 1234, key, machineCode);
-var current = client.GetKey(token, 1234, key);
+const int productId = 1234;
+
+var client = new ConfiguredKey(publicKey);
+var activated = client.Activate(token, productId, key, machineCode);
+var current = client.GetKey(token, productId, key);
+var loaded = new LicenseKey().LoadFromFile("license.skm", publicKey);
 ```
 
 ### Verifying ML-DSA activation files

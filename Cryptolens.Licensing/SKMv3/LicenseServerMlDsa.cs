@@ -97,6 +97,40 @@ namespace SKM.V3.Methods
             }, trustedPublisherKeyPem, productId, licenseKey);
         }
 
+        internal static JObject VerifySavedClaims(RawResponse response, string trustedKey)
+        {
+            var signed = VerifySignedPayload(new SignedResponse
+            {
+                Result = response.Result,
+                Message = response.Message,
+                SignedPayload = response.SignedPayload,
+                Signature = response.Signature
+            }, trustedKey, Format);
+
+            if (signed["license"] is not JObject claims ||
+                claims["ProductId"]?.Type != JTokenType.Integer || claims["Key"]?.Type != JTokenType.String ||
+                claims["Expires"]?.Type != JTokenType.Integer || claims["Block"]?.Type != JTokenType.Boolean ||
+                claims["MaxNoOfMachines"]?.Type != JTokenType.Integer)
+            {
+                throw new CryptographicException("The saved license lacks claims required by the LicenseKey model.");
+            }
+
+            return claims;
+        }
+
+        internal static MLDsa ReadPublicKey(string keyText)
+        {
+            if (!IsSupported)
+                throw new PlatformNotSupportedException("The current cryptographic provider does not support ML-DSA.");
+
+            keyText = keyText.Trim();
+#pragma warning disable SYSLIB5006
+            return keyText.Contains("-----BEGIN ", StringComparison.Ordinal)
+                ? MLDsa.ImportFromPem(keyText)
+                : MLDsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(keyText));
+#pragma warning restore SYSLIB5006
+        }
+
         internal static JObject VerifySignedPayload(SignedResponse response, string trustedPublicKeyPem, string format)
         {
             ArgumentNullException.ThrowIfNull(response);
@@ -114,10 +148,7 @@ namespace SKM.V3.Methods
 
             // These key import and export methods are experimental in .NET 10.
 #pragma warning disable SYSLIB5006
-            var keyText = trustedPublicKeyPem.Trim();
-            using var publicKey = keyText.Contains("-----BEGIN ", StringComparison.Ordinal)
-                ? MLDsa.ImportFromPem(keyText)
-                : MLDsa.ImportSubjectPublicKeyInfo(Convert.FromBase64String(keyText));
+            using var publicKey = ReadPublicKey(trustedPublicKeyPem);
             var keyId = Convert.ToHexString(SHA256.HashData(publicKey.ExportSubjectPublicKeyInfo())).ToLowerInvariant();
 #pragma warning restore SYSLIB5006
             if (publicKey.Algorithm != MLDsaAlgorithm.MLDsa44 || !publicKey.VerifyData(payload, signature))
