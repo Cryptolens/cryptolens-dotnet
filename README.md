@@ -199,7 +199,7 @@ legacy license model requires the expiry, block status, and machine limit claims
 
 The configured Activate and GetKey methods return verified claims. When the algorithm option is omitted, the configured client detects it from the public key. RSA uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
 
-The example reads the public key from an environment string. Set the token, license key, machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
+Replace the example strings with your trusted public key, access token, and license key. Set the machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
 
 `ConfiguredKey` and the existing offline loader select the algorithm from the trusted key. Use RSA XML for RSA or a PEM or one-line ML-DSA-44 key on .NET 10. Check the loaded license for `null` and compare its product ID and license key to the expected values.
 
@@ -209,9 +209,9 @@ Call the operation you need. Activate can assign a device, GetKey reads the lice
 using SKM.V3;
 using SKM.V3.Methods;
 
-var publicKey = Environment.GetEnvironmentVariable("DEVOLENS_PUBLIC_KEY");
-var token = Environment.GetEnvironmentVariable("DEVOLENS_TOKEN");
-var key = Environment.GetEnvironmentVariable("DEVOLENS_LICENSE_KEY");
+var publicKey = "YOUR_ONE_LINE_ML_DSA_44_PUBLIC_KEY";
+var token = "YOUR_ACTIVATE_AND_GET_KEY_ACCESS_TOKEN";
+var key = "YOUR_LICENSE_KEY";
 const int productId = 1234;
 
 var client = new ConfiguredKey(publicKey);
