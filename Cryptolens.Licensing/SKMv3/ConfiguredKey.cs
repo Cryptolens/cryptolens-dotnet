@@ -28,22 +28,26 @@ namespace SKM.V3.Methods
             ArgumentException.ThrowIfNullOrWhiteSpace(publicKey);
             if (algorithm == LicenseSignatureAlgorithm.Auto)
             {
-                if (publicKey.TrimStart().StartsWith("<", StringComparison.Ordinal))
-                {
-                    algorithm = LicenseSignatureAlgorithm.Rsa;
-                }
-                else
-                {
-                    using var key = LicenseServerMlDsa.ReadPublicKey(publicKey);
-                    if (key.Algorithm != MLDsaAlgorithm.MLDsa44)
-                        throw new CryptographicException("A trusted ML-DSA-44 public key is required.");
-
-                    algorithm = LicenseSignatureAlgorithm.MlDsa44;
-                }
+                algorithm = publicKey.TrimStart().StartsWith("<", StringComparison.Ordinal)
+                    ? LicenseSignatureAlgorithm.Rsa
+                    : LicenseSignatureAlgorithm.MlDsa44;
             }
 
-            if (algorithm != LicenseSignatureAlgorithm.Rsa && algorithm != LicenseSignatureAlgorithm.MlDsa44)
+            if (algorithm == LicenseSignatureAlgorithm.Rsa)
+            {
+                using var rsa = RSA.Create();
+                rsa.ImportParameters(SecurityMethods.FromXMLString(publicKey));
+            }
+            else if (algorithm == LicenseSignatureAlgorithm.MlDsa44)
+            {
+                using var key = LicenseServerMlDsa.ReadPublicKey(publicKey);
+                if (key.Algorithm != MLDsaAlgorithm.MLDsa44)
+                    throw new CryptographicException("A trusted ML-DSA-44 public key is required.");
+            }
+            else
+            {
                 throw new ArgumentOutOfRangeException(nameof(algorithm));
+            }
 
             this.publicKey = publicKey;
             this.algorithm = algorithm;
