@@ -50,8 +50,9 @@ namespace SKM.V3.Methods
         }
 
         /// <summary>
-        /// Verifies the response against a trusted server public key in SubjectPublicKeyInfo PEM format
-        /// and returns the signed license claims. The application must enforce its license rules.
+        /// Verifies the response and returns the signed license claims. Pass the License Server's
+        /// trusted ML-DSA-44 public key as one line of Base64 text or in PEM format.
+        /// The application must enforce its license rules.
         /// </summary>
         public static JObject Verify(SignedResponse response, string trustedPublicKeyPem, int productId, string licenseKey)
         {
@@ -69,7 +70,8 @@ namespace SKM.V3.Methods
         }
 
         /// <summary>
-        /// Loads a hosted .skm activation file and verifies it with the trusted publisher key.
+        /// Verifies a hosted .skm activation file using the publisher's trusted ML-DSA-44 public key.
+        /// Pass the key as one line of Base64 text or in PEM format.
         /// Apply expiry, machine and other license rules to the returned claims.
         /// </summary>
         public static JObject VerifyActivationFile(string path, string trustedPublisherKeyPem, int productId, string licenseKey)

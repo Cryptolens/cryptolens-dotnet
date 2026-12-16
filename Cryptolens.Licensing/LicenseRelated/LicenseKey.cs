@@ -213,8 +213,9 @@ namespace SKM.V3
         public bool TrialActivation { get; set; }
 
         /// <summary>
-        /// The machine limit. Zero means unlimited. A restricted ML-DSA response
-        /// that omits the limit reports -1, so the limit is unknown.
+        /// A positive value is the maximum number of machines allowed by the license.
+        /// For RSA, <c>0</c> can mean unlimited machines or a limit hidden by field restrictions.
+        /// For ML-DSA, <c>0</c> means unlimited machines and <c>-1</c> means the limit was omitted.
         /// </summary>
         public int MaxNoOfMachines { get; set; }
 
