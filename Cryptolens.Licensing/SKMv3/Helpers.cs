@@ -798,22 +798,24 @@ namespace SKM.V3.Methods
         }
 
         /// <summary>Returns the number of used, available and overdraft devices.</summary>
-        /// <exception cref="ArgumentException">The activation failed, the machine limit is not positive, or usage is unavailable.</exception>
+        /// <exception cref="ArgumentException">The request failed, the machine limit is not positive, or usage is unavailable or stale after a refresh.</exception>
         public static FloatingLicenseInformation GetFloatingLicenseInformation(ActivateModel activationModel, KeyInfoResult activationResult)
         {
             if (!TryGetFloatingLicenseInformation(activationModel, activationResult, out var information))
-                throw new ArgumentException("Floating license information requires a successful activation with a positive machine limit and a usage count.");
+                throw new ArgumentException("Floating license information requires a positive machine limit and a usage count from the same successful response.");
 
             return information;
         }
 
-        /// <summary>Returns false and sets information to null unless activation succeeded with a positive machine limit and a known usage count.</summary>
+        /// <summary>Returns false and sets information to null unless the same successful response supplies a positive machine limit and a known usage count.</summary>
+        /// <remarks>After a successful <see cref="LicenseKey.Refresh(string)"/>, use a new GetKey result with metadata and the same floating interval.</remarks>
         public static bool TryGetFloatingLicenseInformation(ActivateModel activationModel, KeyInfoResult activationResult,
             out FloatingLicenseInformation information)
         {
             information = null;
             if (activationModel == null || activationResult?.Result != ResultType.Success ||
-                activationResult.LicenseKey == null || activationResult.Metadata == null)
+                activationResult.LicenseKey == null || activationResult.Metadata == null ||
+                activationResult.LicenseKey.HasBeenRefreshed)
                 return false;
 
             return TryGetFloatingLicenseInformation(activationModel.MaxOverdraft,

@@ -290,6 +290,52 @@ public sealed class VerifiedKeyTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(5)]
+    public void OnlySuccessfulRefreshInvalidatesTheOriginalFloatingUsage(int refreshedLimit)
+    {
+        string Response(int limit, int? used) => JsonSerializer.Serialize(new
+        {
+            result = 0,
+            licenseKey = new { ProductId, Key = LicenseCode, MaxNoOfMachines = limit },
+            metadata = used.HasValue ? new { UsedFloatingMachines = used.Value } : null
+        });
+
+        using var server = new LoopbackServer(200, "OK", Response(5, 4), "{\"result\":1}",
+            Response(refreshedLimit, null), Response(refreshedLimit, 1));
+        WithDefaultServer(server, () =>
+        {
+            var request = new ActivateModel
+            {
+                ProductId = ProductId, Key = LicenseCode, MachineCode = "fixture-device",
+                FloatingTimeInterval = 120, Metadata = true, OSInfo = ""
+            };
+            var original = Key.Activate(Token, request);
+            Assert.AreEqual(1, Helpers.GetFloatingLicenseInformation(request, original).AvailableDevices);
+
+            Assert.IsFalse(original.LicenseKey.Refresh(Token));
+            Assert.IsTrue(Helpers.TryGetFloatingLicenseInformation(request, original, out var before));
+            Assert.AreEqual(1, before.AvailableDevices);
+
+            Assert.IsTrue(original.LicenseKey.Refresh(Token));
+            Assert.AreEqual(refreshedLimit, original.LicenseKey.MaxNoOfMachines);
+            Assert.AreEqual(4, original.Metadata.UsedFloatingMachines);
+            Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(request, original, out var stale));
+            Assert.IsNull(stale);
+            Assert.Throws<ArgumentException>(() => Helpers.GetFloatingLicenseInformation(request, original));
+
+            var current = Key.GetKey(Token, new KeyInfoModel
+            {
+                ProductId = ProductId, Key = LicenseCode, Metadata = true,
+                FloatingTimeInterval = request.FloatingTimeInterval
+            });
+            Assert.IsTrue(Helpers.TryGetFloatingLicenseInformation(request, current, out var fresh));
+            Assert.AreEqual(refreshedLimit - 1, fresh.AvailableDevices);
+            Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(request, original, out _));
+        });
+    }
+
+    [TestMethod]
     public void GetKeyRequestsFloatingUsageWithoutActivatingAMachine()
     {
         var envelope = JsonSerializer.Serialize(new

@@ -237,6 +237,9 @@ namespace SKM.V3
         [JsonIgnore]
         private KeyInfoModel refreshRequest;
 
+        [JsonIgnore]
+        internal bool HasBeenRefreshed { get; private set; }
+
         internal void SetVerifiedResponse(RawResponse response, string publicKey)
         {
             RawResponse = response;
@@ -526,6 +529,9 @@ namespace SKM.V3
             if (updated == null)
                 return false;
 
+            // Refresh replaces the license in place but leaves the original
+            // KeyInfoResult holding the usage count from the previous response.
+            HasBeenRefreshed = true;
             ActivatedMachines = updated.ActivatedMachines;
             AllowedMachines = updated.AllowedMachines;
             Block = updated.Block;

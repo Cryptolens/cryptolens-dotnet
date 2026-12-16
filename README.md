@@ -84,6 +84,8 @@ else
     System.Console.WriteLine("Seat counts are unavailable.");
 ```
 
+If `result.LicenseKey.Refresh(token)` succeeds, `result.Metadata` still holds the old usage count. To check availability again, call `Key.GetKey` as described above and pass the new result to `TryGetFloatingLicenseInformation` with the original activation request.
+
 Seat availability requires a positive machine limit and a known usage count. A limit of `0` can mean unlimited devices or a limit hidden in an RSA response. The SDK reports an omitted ML-DSA limit as `-1`. If availability cannot be calculated, `TryGetFloatingLicenseInformation` returns `false` and sets the output to `null`. The existing `GetFloatingLicenseInformation` methods now throw `ArgumentException` in this case. See the [release notes](https://github.com/Cryptolens/cryptolens-dotnet/blob/master/Cryptolens.Licensing/articles/v4055.md).
 
 ### Offline verification and License Server
