@@ -165,6 +165,36 @@ public sealed class VerifiedKeyTests
     }
 
     [TestMethod]
+    [DataRow(false, null)]
+    [DataRow(false, "")]
+    [DataRow(true, null)]
+    [DataRow(true, "")]
+    public void RsaRefreshUsesDefaultServerForNullOrEmptyUrl(bool activate, string? serverUrl)
+    {
+        using var signer = RSA.Create(2048);
+        var publicKey = signer.ToXmlString(false);
+        var claims = Claims();
+        var original = SignRsaClaims(signer, claims, null);
+        claims["F1"] = true;
+        using var server = new LoopbackServer(200, "OK", original, SignRsaClaims(signer, claims, null));
+
+        WithDefaultServer(server, () =>
+        {
+            var response = activate
+                ? Key.Activate(Token, ProductId, LicenseCode, "fixture-device", OSInfo: "", LicenseServerUrl: serverUrl)
+                : Key.GetKey(Token, ProductId, LicenseCode, LicenseServerUrl: serverUrl);
+            var license = LicenseKey.FromResponse(publicKey, response);
+            Assert.IsNotNull(license);
+            Assert.IsFalse(license.F1);
+
+            Assert.IsTrue(license.Refresh(Token));
+            StringAssert.StartsWith(server.Request!, "POST /api/key/getkey/ ");
+            Assert.IsTrue(license.F1);
+            Assert.IsNotNull(license.HasValidSignature(publicKey));
+        });
+    }
+
+    [TestMethod]
     public void RsaRefreshReplacesTheSignedResponse()
     {
         using var signer = RSA.Create(2048);

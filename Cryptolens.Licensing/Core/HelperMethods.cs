@@ -80,7 +80,7 @@ namespace SKM.V3.Internal
                 NameValueCollection requestParameters = CreateRequestParameters(inputParameters, token, modelVersion, out server);
                 if (signedLicenseFormat != null)
                 {
-                    if (serverUrl != null)
+                    if (!string.IsNullOrEmpty(serverUrl))
                         server = serverUrl + "/api/";
 
                     requestParameters["Sign"] = "True";
