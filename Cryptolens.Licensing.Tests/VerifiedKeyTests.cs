@@ -289,6 +289,32 @@ public sealed class VerifiedKeyTests
         });
     }
 
+    [TestMethod]
+    public void GetKeyRequestsFloatingUsageWithoutActivatingAMachine()
+    {
+        var envelope = JsonSerializer.Serialize(new
+        {
+            result = 0, licenseKey = new { ProductId, Key = LicenseCode },
+            metadata = new { UsedFloatingMachines = 2 }
+        });
+        using var server = new LoopbackServer(200, "OK", envelope);
+        var request = new KeyInfoModel
+        {
+            ProductId = ProductId, Key = LicenseCode, Metadata = true, LicenseServerUrl = server.BaseUrl
+        };
+        Assert.AreEqual(0, request.FloatingTimeInterval);
+        request.FloatingTimeInterval = 120;
+
+        var result = Key.GetKey(Token, request);
+
+        Assert.AreEqual(ResultType.Success, result.Result, result.Message);
+        Assert.AreEqual(2, result.Metadata.UsedFloatingMachines);
+        StringAssert.Contains(server.Request!, "/key/getkey/");
+        StringAssert.Contains(server.Request!, "Metadata=True");
+        StringAssert.Contains(server.Request!, "FloatingTimeInterval=120");
+        Assert.IsFalse(server.Request!.Contains("MachineCode=", StringComparison.Ordinal));
+    }
+
 #if NET10_0_OR_GREATER
     [TestMethod]
     public void RsaOverloadsAndConfiguredClientVerifySignedResponses()
@@ -559,10 +585,12 @@ public sealed class VerifiedKeyTests
             Key = MixedCaseCode,
             FieldsToReturn = 7,
             Metadata = true,
+            FloatingTimeInterval = activation.FloatingTimeInterval,
             LicenseServerUrl = getServer.BaseUrl
         }, publicKey);
         AssertVerified(current, publicKey, mlDsa, expectedLimit);
         AssertRequest(getServer, "getkey", mlDsa);
+        StringAssert.Contains(getServer.Request!, "FloatingTimeInterval=120");
         Assert.IsFalse(getServer.Request!.Contains("MachineCode=", StringComparison.Ordinal));
 
         using var mismatchServer = new LoopbackServer(200, "OK", envelope);

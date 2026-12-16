@@ -73,6 +73,8 @@ The SDK keeps a custom `LicenseServerUrl` only in memory. After loading a saved 
 
 Set `Metadata = true` on the request if you need metadata. The overloads that take a public key verify the separate RSA metadata signature when metadata is present. If that signature is missing or invalid, the call returns `ResultType.Error`. For ML-DSA, the SDK reads metadata from the signed payload. Access token permissions can still make `result.Metadata` null.
 
+To check floating license usage without activating a machine, set `Metadata = true` and `FloatingTimeInterval = 120` on the `KeyInfoModel` passed to `Key.GetKey`. Replace `120` with the interval in seconds you use for activation. After a successful call, read `current.Metadata?.UsedFloatingMachines`. A missing value or `-1` means the count is unavailable.
+
 For a floating activation, use the same request and result to check availability.
 
 ```csharp

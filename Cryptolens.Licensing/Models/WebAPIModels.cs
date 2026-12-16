@@ -685,6 +685,13 @@ namespace SKM.V3.Models
 
         public bool Metadata { get; set; }
 
+        /// <summary>
+        /// Time window in seconds for counting active floating machines with GetKey.
+        /// Set <see cref="Metadata"/> to true and use the same interval as activation.
+        /// The default of zero leaves the count unavailable.
+        /// </summary>
+        public int FloatingTimeInterval { get; set; }
+
         public SignMethod SignMethod { get; set; }
     }
 
@@ -948,9 +955,9 @@ namespace SKM.V3.Models
         public LicenseStatus LicenseStatus { get; set; }
 
         /// <summary>
-        /// The number of active floating machine codes for a specific FloatingTimeInterval.
-        /// Tip: If you want to find the number of unused machines, subtract this value from maxNumberOfMachines. 
-        /// If overdraft is used, you need to add the maxOverdraft value to maxNumberOfMachines.
+        /// Number of active floating machines in the requested interval, or -1 if unavailable.
+        /// For GetKey, set <see cref="KeyInfoModel.Metadata"/> to true and specify
+        /// a positive <see cref="KeyInfoModel.FloatingTimeInterval"/> in seconds.
         /// </summary>
         public int UsedFloatingMachines { get; set; }
 
