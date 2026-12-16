@@ -802,6 +802,9 @@ namespace SKM.V3.Methods
         /// </summary>
         public static FloatingLicenseInformation GetFloatingLicenseInformation(ActivateModel activationModel, KeyInfoResult activationResult)
         {
+            if (activationResult?.LicenseKey == null || activationResult.Metadata == null)
+                throw new ArgumentException("Floating license information requires a license and its metadata.", nameof(activationResult));
+
             return GetFloatingLicenseInformation(activationModel.MaxOverdraft,
                 activationResult.LicenseKey.MaxNoOfMachines,
                 activationResult.Metadata.UsedFloatingMachines);
@@ -812,6 +815,9 @@ namespace SKM.V3.Methods
         /// </summary>
         public static FloatingLicenseInformation GetFloatingLicenseInformation(int MaxOverdraft, int MaxNoOfMachines, int UsedFloatingMachines)
         {
+            if (MaxNoOfMachines < 0 || UsedFloatingMachines < 0)
+                throw new ArgumentException("Floating license information requires both the machine limit and the number of used machines.");
+
             return new FloatingLicenseInformation
             {
                 AvailableDevices = MaxNoOfMachines + MaxOverdraft - UsedFloatingMachines,

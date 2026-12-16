@@ -97,10 +97,7 @@ namespace SKM.V3.Methods
             }, trustedPublisherKeyPem, productId, licenseKey);
         }
 
-        internal static JObject VerifySavedClaims(RawResponse response, string trustedKey) =>
-            VerifySavedClaims(response, trustedKey, out _);
-
-        internal static JObject VerifySavedClaims(RawResponse response, string trustedKey, out JObject metadata)
+        internal static LicenseKey VerifySavedLicense(RawResponse response, string trustedKey, out JObject metadata)
         {
             var signed = VerifySignedPayload(new SignedResponse
             {
@@ -112,14 +109,23 @@ namespace SKM.V3.Methods
 
             if (signed["license"] is not JObject claims ||
                 claims["ProductId"]?.Type != JTokenType.Integer || claims["Key"]?.Type != JTokenType.String ||
-                claims["Expires"]?.Type != JTokenType.Integer || claims["Block"]?.Type != JTokenType.Boolean ||
-                claims["MaxNoOfMachines"]?.Type != JTokenType.Integer)
+                claims["Expires"]?.Type != JTokenType.Integer || claims["Block"]?.Type != JTokenType.Boolean)
             {
                 throw new CryptographicException("The saved license lacks claims required by the LicenseKey model.");
             }
 
+            // A restricted response can omit the limit. Zero explicitly means unlimited.
+            var limit = claims["MaxNoOfMachines"];
+            if (limit != null && (limit.Type != JTokenType.Integer || (int)limit < 0))
+                throw new CryptographicException("The signed machine limit is invalid.");
+
+            var license = claims.ToObject<LicenseKeyPI>().ToLicenseKey();
+            if (limit == null)
+                license.MaxNoOfMachines = -1;
+
+            license.RawResponse = response;
             metadata = signed["metadata"] as JObject;
-            return claims;
+            return license;
         }
 
         internal static MLDsa ReadPublicKey(string keyText)

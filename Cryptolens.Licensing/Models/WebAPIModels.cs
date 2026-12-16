@@ -960,20 +960,27 @@ namespace SKM.V3.Models
         /// <returns>True if the signature is correct and false otherwise.</returns>
         public bool VerifySignature(string RSAPublicKey)
         {
-            var rsa = RSA.Create();
-            rsa.FromXmlString(RSAPublicKey);
+            try
+            {
+                using (var rsa = RSA.Create())
+                {
+                    rsa.FromXmlString(RSAPublicKey);
+                    var verified = Internal.SecurityMethods.VerifyObject(Signature, rsa);
+                    if (verified == null)
+                        return false;
 
-            var res = Internal.SecurityMethods.VerifyObject(Signature, rsa);
-            if (res == null)
+                    var signed = JsonConvert.DeserializeObject<KeyMetadata>(verified.Object);
+                    return signed != null &&
+                        signed.ActivatedMachines == ActivatedMachines &&
+                        signed.UsedFloatingMachines == UsedFloatingMachines &&
+                        object.Equals(signed.LicenseStatus, LicenseStatus);
+                }
+            }
+            catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
+                ex is FormatException || ex is JsonException || ex is System.Xml.XmlException || ex is OverflowException)
+            {
                 return false;
-
-            var obj = Newtonsoft.Json.JsonConvert.DeserializeObject<KeyMetadata>(res.Object);
-
-            if (obj.ActivatedMachines != ActivatedMachines ||
-                !obj.LicenseStatus.Equals(LicenseStatus))
-                return false;
-
-            return true;
+            }
         }
 #endif
     }

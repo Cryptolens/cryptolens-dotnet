@@ -26,12 +26,26 @@ namespace SKM.V3
         public long Created { get; set; }
     }
 
+    internal class ResellerPI
+    {
+        public int Id { get; set; }
+        public int InviteId { get; set; }
+        public int ResellerUserId { get; set; }
+        public long Created { get; set; }
+        public string Name { get; set; }
+        public string Url { get; set; }
+        public string Email { get; set; }
+        public string Phone { get; set; }
+        public string Description { get; set; }
+    }
+
     internal class ActivationDataPI
     {
         public string Mid { get; set; }
         public string IP { get; set; }
         public long Time { get; set; }
         public string FriendlyName { get; set; }
+        public long? FloatingExpires { get; set; }
     }
 
     /// <summary>
@@ -74,6 +88,8 @@ namespace SKM.V3
 
         public CustomerPI Customer { get; set; }
 
+        public ResellerPI Reseller { get; set; }
+
         public List<ActivationDataPI> ActivatedMachines { get; set; }
 
         public bool TrialActivation { get; set; }
@@ -94,7 +110,19 @@ namespace SKM.V3
 
             foreach (var item in ActivatedMachines ?? Enumerable.Empty<ActivationDataPI>())
             {
-                activationData.Add(new ActivationData() { IP = item.IP, Mid = item.Mid, Time = epoch.AddSeconds(item.Time)});
+                // Older restricted floating responses could include a null placeholder.
+                if (item == null)
+                    continue;
+
+                activationData.Add(new ActivationData
+                {
+                    IP = item.IP,
+                    Mid = item.Mid,
+                    Time = epoch.AddSeconds(item.Time),
+                    FriendlyName = item.FriendlyName,
+                    FloatingExpires = item.FloatingExpires.GetValueOrDefault() == 0
+                        ? (DateTime?)null : epoch.AddSeconds(item.FloatingExpires.Value)
+                });
             }
 
             return new LicenseKey
@@ -123,6 +151,18 @@ namespace SKM.V3
                 Signature = "",
                 TrialActivation = TrialActivation,
                 Customer = Customer != null ?  new Customer() { CompanyName = Customer.CompanyName, Created = epoch.AddSeconds(Customer.Created), Email = Customer.Email, Id = Customer.Id, Name = Customer.Name }: null,
+                Reseller = Reseller == null ? null : new Reseller
+                {
+                    Id = Reseller.Id,
+                    InviteId = Reseller.InviteId,
+                    ResellerUserId = Reseller.ResellerUserId,
+                    Created = epoch.AddSeconds(Reseller.Created),
+                    Name = Reseller.Name,
+                    Url = Reseller.Url,
+                    Email = Reseller.Email,
+                    Phone = Reseller.Phone,
+                    Description = Reseller.Description
+                },
                 ActivatedMachines = activationData
             };
         }
@@ -172,6 +212,10 @@ namespace SKM.V3
 
         public bool TrialActivation { get; set; }
 
+        /// <summary>
+        /// The machine limit. Zero means unlimited. A restricted ML-DSA response
+        /// that omits the limit reports -1, so the limit is unknown.
+        /// </summary>
         public int MaxNoOfMachines { get; set; }
 
         public string AllowedMachines { get; set; }
@@ -205,10 +249,7 @@ namespace SKM.V3
 
                 try
                 {
-                    var claims = LicenseServerMlDsa.VerifySavedClaims(response, RSAPubKey);
-                    var verified = claims.ToObject<LicenseKeyPI>().ToLicenseKey();
-                    verified.RawResponse = response;
-                    return verified;
+                    return LicenseServerMlDsa.VerifySavedLicense(response, RSAPubKey, out _);
                 }
                 catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
                     ex is FormatException || ex is JsonException || ex is InvalidOperationException ||
@@ -255,6 +296,38 @@ namespace SKM.V3
             license.RawResponse = response;
 
             return license;
+        }
+
+        // Keep public equality compatible. Signature verification also covers the
+        // identifiers, reseller and activation details omitted by legacy Equals.
+        internal bool MatchesSignedLicense(LicenseKey current)
+        {
+            if (!Equals(current) || ID != current.ID || GlobalId != current.GlobalId)
+                return false;
+
+            if ((Reseller == null) != (current.Reseller == null))
+                return false;
+
+            if (Reseller != null && (Reseller.Id != current.Reseller.Id ||
+                Reseller.InviteId != current.Reseller.InviteId ||
+                Reseller.ResellerUserId != current.Reseller.ResellerUserId ||
+                Reseller.Created != current.Reseller.Created ||
+                Reseller.Name != current.Reseller.Name ||
+                Reseller.Url != current.Reseller.Url ||
+                Reseller.Email != current.Reseller.Email ||
+                Reseller.Phone != current.Reseller.Phone ||
+                Reseller.Description != current.Reseller.Description))
+                return false;
+
+            for (int i = 0; i < ActivatedMachines.Count; i++)
+            {
+                var signed = ActivatedMachines[i];
+                var machine = current.ActivatedMachines[i];
+                if (signed.FriendlyName != machine.FriendlyName || signed.FloatingExpires != machine.FloatingExpires)
+                    return false;
+            }
+
+            return true;
         }
 
         public override bool Equals(object obj)

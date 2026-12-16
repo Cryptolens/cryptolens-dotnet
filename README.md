@@ -194,7 +194,9 @@ Request the pilot format from the on-premises License Server with `LicenseFormat
 
 On .NET 10, pass the trusted public key to the model-based overloads to select the signature algorithm. Use RSA XML for RSA. For ML-DSA-44, use a supported OS crypto provider and pass either PEM or a one-line Base64 SubjectPublicKeyInfo public key.
 
-The SDK validates the public key before sending the request and verifies the signed license before returning a successful `KeyInfoResult`. Continue to check the result, then apply your application's machine, expiry, and lease rules. If you request RSA metadata, use the separate RSA metadata signature check before trusting it.
+The SDK validates the public key before sending the request and verifies the signed license before returning a successful `KeyInfoResult`. Continue to check the result, then apply your application's machine, expiry, and lease rules. For RSA, check `result.Metadata?.VerifySignature(publicKey) == true` before using the metadata. For ML-DSA, the SDK reads the metadata from the verified payload.
+
+If your access token hides the machine limit, an ML-DSA license reports `MaxNoOfMachines` as `-1`. This means the limit is unknown. A value of `0` means unlimited. Only call `Helpers.GetFloatingLicenseInformation` when both the limit and the number of used machines are available.
 
 ```csharp
 using SKM.V3;

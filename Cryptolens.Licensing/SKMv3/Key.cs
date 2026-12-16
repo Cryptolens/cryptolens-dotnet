@@ -122,10 +122,8 @@ namespace SKM.V3.Methods
                 KeyMetadata metadata;
                 if (mlDsa)
                 {
-                    var claims = LicenseServerMlDsa.VerifySavedClaims(response, publicKey, out var signedMetadata);
-                    license = claims.ToObject<LicenseKeyPI>().ToLicenseKey();
+                    license = LicenseServerMlDsa.VerifySavedLicense(response, publicKey, out var signedMetadata);
                     metadata = signedMetadata?.ToObject<KeyMetadata>();
-                    license.RawResponse = response;
                 }
                 else
                 {

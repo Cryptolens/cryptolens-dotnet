@@ -187,7 +187,7 @@ namespace SKM.V3
                     return false;
                 }
 
-                return license.Equals(licenseKey);
+                return license.MatchesSignedLicense(licenseKey);
             }
 
             if (licenseKey?.Signature != "")

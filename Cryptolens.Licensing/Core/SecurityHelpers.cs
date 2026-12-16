@@ -23,7 +23,8 @@ namespace SKM.V3.Internal
 
             var obj = JsonConvert.DeserializeObject<SignatureV1>(UTF8Encoding.UTF8.GetString(Convert.FromBase64String(signature)));
 
-            // should return data instead.
+            if (obj == null || string.IsNullOrEmpty(obj.Data) || string.IsNullOrEmpty(obj.Signature))
+                return null;
 
             var dataBytes = Convert.FromBase64String(obj.Data);
             var sigBytes = Convert.FromBase64String(obj.Signature);

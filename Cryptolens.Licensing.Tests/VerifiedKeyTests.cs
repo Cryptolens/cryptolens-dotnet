@@ -1,4 +1,3 @@
-#if NET10_0_OR_GREATER
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -14,17 +13,60 @@ namespace Cryptolens.Licensing.Tests;
 [DoNotParallelize]
 public sealed class VerifiedKeyTests
 {
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void RsaMetadataChecksEverySignedValueIncludingRestrictedStatus(bool includeStatus)
+    {
+        using var signer = RSA.Create(2048);
+        var publicKey = signer.ToXmlString(false);
+        var metadata = new KeyMetadata
+        {
+            ActivatedMachines = 3,
+            UsedFloatingMachines = 1,
+            LicenseStatus = includeStatus ? new LicenseStatus { IsValid = true } : null
+        };
+        var data = JsonSerializer.SerializeToUtf8Bytes(metadata);
+        metadata.Signature = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Version = 1,
+            Data = Convert.ToBase64String(data),
+            Signature = Convert.ToBase64String(signer.SignData(data, HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1))
+        }));
+
+        Assert.IsTrue(metadata.VerifySignature(publicKey));
+        metadata.UsedFloatingMachines++;
+        Assert.IsFalse(metadata.VerifySignature(publicKey));
+        metadata.UsedFloatingMachines--;
+        metadata.ActivatedMachines++;
+        Assert.IsFalse(metadata.VerifySignature(publicKey));
+        metadata.ActivatedMachines--;
+        metadata.LicenseStatus = includeStatus ? null : new LicenseStatus();
+        Assert.IsFalse(metadata.VerifySignature(publicKey));
+        metadata.Signature = "invalid";
+        Assert.IsFalse(metadata.VerifySignature(publicKey));
+    }
+
+#if NET10_0_OR_GREATER
     private const int ProductId = 42;
     private const string LicenseCode = "fixture-license";
     private const string Token = "fixture-token";
 
-    private static readonly object Claims = new
+    private static Dictionary<string, object?> Claims() => new()
     {
-        ProductId,
-        Key = LicenseCode,
-        Expires = 2000000000,
-        Block = false,
-        MaxNoOfMachines = 5
+        ["ProductId"] = ProductId,
+        ["Key"] = LicenseCode,
+        ["ID"] = 7,
+        ["GlobalId"] = 9001L,
+        ["Expires"] = 2000000000,
+        ["Block"] = false,
+        ["MaxNoOfMachines"] = 5,
+        ["Reseller"] = new { Id = 123, Name = "Example reseller", Created = 1700000000 },
+        ["ActivatedMachines"] = new object?[]
+        {
+            null, // Old restricted floating responses could include a placeholder.
+            new { Mid = "floating:fixture-device", Time = 1700000000, FriendlyName = "TestDevice", FloatingExpires = 1700000120 }
+        }
     };
 
     [TestMethod]
@@ -32,7 +74,7 @@ public sealed class VerifiedKeyTests
     {
         using var signer = RSA.Create(2048);
         var publicKey = signer.ToXmlString(false);
-        var payload = JsonSerializer.SerializeToUtf8Bytes(Claims);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(Claims());
         var envelope = JsonSerializer.Serialize(new
         {
             result = 0,
@@ -44,9 +86,35 @@ public sealed class VerifiedKeyTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void MlDsaOverloadsAndConfiguredClientVerifySignedResponses(bool usePem)
+    [DataRow(false, 5)]
+    [DataRow(true, 0)]
+    [DataRow(false, -1)]
+    public void MlDsaOverloadsAndConfiguredClientVerifySignedResponses(bool usePem, int expectedLimit)
+    {
+        var claims = Claims();
+        if (expectedLimit == -1)
+            claims.Remove("MaxNoOfMachines");
+        else
+            claims["MaxNoOfMachines"] = expectedLimit;
+
+        var (publicKey, envelope) = SignMlDsa(claims, usePem);
+        VerifyModelRequests(publicKey, envelope, mlDsa: true, expectedLimit);
+    }
+
+    [TestMethod]
+    [DataRow("5")]
+    [DataRow(-1)]
+    [DataRow(null)]
+    public void MlDsaRejectsMalformedMachineLimits(object? value)
+    {
+        var claims = Claims();
+        claims["MaxNoOfMachines"] = value;
+        var (publicKey, envelope) = SignMlDsa(claims, false);
+
+        Assert.IsNull(new LicenseKey().LoadFromString(publicKey, envelope));
+    }
+
+    private static (string PublicKey, string Envelope) SignMlDsa(object claims, bool usePem)
     {
         if (!MLDsa.IsSupported)
             Assert.Inconclusive("The platform provider does not support ML-DSA.");
@@ -61,7 +129,7 @@ public sealed class VerifiedKeyTests
             format = "MLDsaV1",
             algorithm = "ML-DSA-44",
             keyId = Convert.ToHexString(SHA256.HashData(publicDer)).ToLowerInvariant(),
-            license = Claims,
+            license = claims,
             metadata = new { ActivatedMachines = 3 }
         });
         var envelope = JsonSerializer.Serialize(new
@@ -72,7 +140,7 @@ public sealed class VerifiedKeyTests
             metadata = new { ActivatedMachines = 9 }
         });
 
-        VerifyModelRequests(publicKey, envelope, mlDsa: true);
+        return (publicKey, envelope);
     }
 
     [TestMethod]
@@ -117,7 +185,7 @@ public sealed class VerifiedKeyTests
         Assert.IsFalse(getServer.Request!.Contains("LicenseFormat=", StringComparison.Ordinal));
     }
 
-    private static void VerifyModelRequests(string publicKey, string envelope, bool mlDsa)
+    private static void VerifyModelRequests(string publicKey, string envelope, bool mlDsa, int expectedLimit = 5)
     {
         using var activationServer = new LoopbackServer(200, "OK", envelope);
         var activation = new ActivateModel
@@ -134,7 +202,9 @@ public sealed class VerifiedKeyTests
             LicenseServerUrl = activationServer.BaseUrl + "/"
         };
         var activated = Key.Activate(Token, activation, publicKey);
-        AssertVerified(activated, publicKey, mlDsa);
+        AssertVerified(activated, publicKey, mlDsa, expectedLimit);
+        if (expectedLimit < 0)
+            Assert.Throws<ArgumentException>(() => Helpers.GetFloatingLicenseInformation(activation, activated));
         Assert.IsFalse(activation.Sign);
         Assert.AreEqual("", activation.OSInfo);
         AssertRequest(activationServer, "activate", mlDsa);
@@ -153,7 +223,7 @@ public sealed class VerifiedKeyTests
             Metadata = true,
             LicenseServerUrl = getServer.BaseUrl
         }, publicKey);
-        AssertVerified(current, publicKey, mlDsa);
+        AssertVerified(current, publicKey, mlDsa, expectedLimit);
         AssertRequest(getServer, "getkey", mlDsa);
         Assert.IsFalse(getServer.Request!.Contains("MachineCode=", StringComparison.Ordinal));
 
@@ -176,7 +246,7 @@ public sealed class VerifiedKeyTests
         Assert.AreEqual(LicenseCode, (string?)configuredGetKey.GetKey(Token, ProductId, LicenseCode)["Key"]);
     }
 
-    private static void AssertVerified(KeyInfoResult result, string publicKey, bool mlDsa)
+    private static void AssertVerified(KeyInfoResult result, string publicKey, bool mlDsa, int expectedLimit)
     {
         Assert.AreEqual(ResultType.Success, result.Result, result.Message);
         Assert.AreEqual(ProductId, result.LicenseKey.ProductId);
@@ -184,6 +254,26 @@ public sealed class VerifiedKeyTests
         var loaded = new LicenseKey().LoadFromString(publicKey, result.LicenseKey.SaveAsString());
         Assert.IsNotNull(loaded);
         Assert.AreEqual(LicenseCode, loaded.Key);
+        Assert.AreEqual(expectedLimit, result.LicenseKey.MaxNoOfMachines);
+        Assert.AreEqual(expectedLimit, loaded.MaxNoOfMachines);
+        Assert.AreEqual("TestDevice", loaded.ActivatedMachines.Single().FriendlyName);
+        Assert.AreEqual(DateTimeOffset.FromUnixTimeSeconds(1700000120).UtcDateTime, loaded.ActivatedMachines.Single().FloatingExpires);
+        Assert.AreEqual("Example reseller", loaded.Reseller.Name);
+        Assert.IsNotNull(loaded.HasValidSignature(publicKey));
+
+        void RejectChange(Action<LicenseKey> change)
+        {
+            var copy = LicenseKey.FromResponse(publicKey, loaded.RawResponse);
+            change(copy);
+            Assert.IsNull(copy.HasValidSignature(publicKey));
+        }
+
+        RejectChange(key => key.ID++);
+        RejectChange(key => key.GlobalId++);
+        RejectChange(key => key.Reseller.Name = "changed");
+        RejectChange(key => key.ActivatedMachines[0].FriendlyName = "changed");
+        RejectChange(key => key.ActivatedMachines[0].FloatingExpires = DateTime.MaxValue);
+        RejectChange(key => key.MaxNoOfMachines++);
         if (mlDsa)
             Assert.AreEqual(3, result.Metadata.ActivatedMachines);
     }
@@ -197,5 +287,5 @@ public sealed class VerifiedKeyTests
         StringAssert.Contains(server.Request, "Metadata=True");
         Assert.AreEqual(mlDsa, server.Request.Contains("LicenseFormat=MLDsaV1", StringComparison.Ordinal));
     }
-}
 #endif
+}
