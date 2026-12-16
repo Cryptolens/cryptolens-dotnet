@@ -124,7 +124,7 @@ namespace SKM.V3.Methods
             if (limit == null)
                 license.MaxNoOfMachines = -1;
 
-            license.RawResponse = response;
+            license.SetVerifiedResponse(response, trustedKey);
             metadata = signed["metadata"] as JObject;
             return license;
         }

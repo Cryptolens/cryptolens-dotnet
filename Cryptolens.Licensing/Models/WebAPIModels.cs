@@ -882,6 +882,13 @@ namespace SKM.V3.Models
     /// </summary>
     public class RawResponse : BasicResult
     {
+        // Only the calling application can select the endpoint for a future refresh.
+        // Never take routing information from a response or a saved license.
+        [JsonIgnore]
+        internal string RequestServerUrl { get; set; }
+        [JsonIgnore]
+        internal int RequestFieldsToReturn { get; set; }
+
         public string LicenseKey { get; set; }
         public string Signature { get; set; }
 

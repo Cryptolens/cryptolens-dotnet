@@ -11,20 +11,18 @@ internal sealed class LoopbackServer : IDisposable
     private readonly Task serverTask;
     private readonly int statusCode;
     private readonly string reasonPhrase;
-    private readonly string responseBody;
 
-    internal LoopbackServer(int statusCode, string reasonPhrase, string responseBody)
+    internal LoopbackServer(int statusCode, string reasonPhrase, string responseBody, params string[] additionalResponses)
     {
         this.statusCode = statusCode;
         this.reasonPhrase = reasonPhrase;
-        this.responseBody = responseBody;
 
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
 
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         BaseUrl = "http://127.0.0.1:" + port;
-        serverTask = ServeOneRequestAsync();
+        serverTask = ServeRequestsAsync(responseBody, additionalResponses);
     }
 
     internal string BaseUrl { get; }
@@ -46,7 +44,14 @@ internal sealed class LoopbackServer : IDisposable
         }
     }
 
-    private async Task ServeOneRequestAsync()
+    private async Task ServeRequestsAsync(string first, string[] remaining)
+    {
+        await ServeOneRequestAsync(first);
+        foreach (var response in remaining)
+            await ServeOneRequestAsync(response);
+    }
+
+    private async Task ServeOneRequestAsync(string responseBody)
     {
         using TcpClient client = await listener.AcceptTcpClientAsync();
         using NetworkStream stream = client.GetStream();

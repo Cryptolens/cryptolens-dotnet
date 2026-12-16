@@ -230,6 +230,25 @@ namespace SKM.V3
 
         public RawResponse RawResponse { get; set; }
 
+        // Retain the trusted key and request settings in memory only, never the token.
+        [JsonIgnore]
+        private string refreshPublicKey;
+        [JsonIgnore]
+        private KeyInfoModel refreshRequest;
+
+        internal void SetVerifiedResponse(RawResponse response, string publicKey)
+        {
+            RawResponse = response;
+            refreshPublicKey = publicKey;
+            refreshRequest = new KeyInfoModel
+            {
+                ProductId = ProductId,
+                Key = Key,
+                LicenseServerUrl = response.RequestServerUrl,
+                FieldsToReturn = response.RequestFieldsToReturn
+            };
+        }
+
         /// <summary>
         /// Creates a license key from a <see cref="RawResponse"/> object that can be obtained when calling
         /// <see cref="Key.Activate(string, int, string, string, bool, int, int)"/>.
@@ -291,7 +310,7 @@ namespace SKM.V3
                     return null;
 
                 var license = data.ToLicenseKey();
-                license.RawResponse = response;
+                license.SetVerifiedResponse(response, RSAPubKey);
                 return license;
             }
             catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
@@ -475,71 +494,93 @@ namespace SKM.V3
         }
 
         /// <summary>
-        /// Gets the new version of this license from SKM. By default, if the <see cref="Signature"/> field
-        /// ís not null and not empty, SKM will sign the new data too. You can also require this explicitly
-        /// by calling <see cref="Refresh(string, bool)"/>, and setting the second parameter to 'true'.
+        /// Updates this license using a token with GetKey permission. A verified response
+        /// is replaced only after verifying the new response with the same public key.
         /// </summary>
-        /// <param name="token">The access token. Read more at https://app.cryptolens.io/docs/api/v3/Auth </param>
-        /// <remarks>This method uses <see cref="GetKeysModel"/></remarks>
-        /// <returns>Returns true if successful or false otherwise.</returns>
+        /// <returns>False if the update fails. The current license is then unchanged.</returns>
         public bool Refresh(string token)
         {
-            if (Signature != null && Signature != "")
-            {
-                return Refresh(token, true);
-            }
-            return Refresh(token, false);
+            return Refresh(token, !string.IsNullOrEmpty(Signature));
         }
 
-        /// <summary>
-        /// Gets the new version of this license from SKM.
-        /// </summary>
-        /// <param name="token">The access token. Read more at https://app.cryptolens.io/docs/api/v3/Auth </param>
-        /// <param name="sign">If true, SKM will sign the current license key object.</param>
-        /// <remarks>This method uses <see cref="GetKeysModel"/></remarks>
-        /// <returns>Returns true if successful or false otherwise.</returns>
+        /// <summary>Updates this license using a token with GetKey permission.</summary>
+        /// <param name="token">The access token.</param>
+        /// <param name="sign">Request a signature for a legacy license. Verified RSA and
+        /// ML-DSA responses always require a verified replacement, even when false.</param>
+        /// <returns>False if the update fails. The current license is then unchanged.</returns>
         public bool Refresh(string token, bool sign)
         {
-            var parameters = new KeyInfoModel
+            LicenseKey updated;
+            if (refreshRequest != null || RawResponse != null)
             {
-                ProductId = ProductId,
-                Key = Key,
-                Sign = sign
-            };
-
-            var result = SKM.V3.Methods.Key.GetKey(token, parameters);
-
-            if (result != null && result.Result == ResultType.Success)
-            {
-                this.ActivatedMachines = result.LicenseKey.ActivatedMachines;
-                this.AllowedMachines = result.LicenseKey.AllowedMachines;
-                this.Block = result.LicenseKey.Block;
-                this.Created = result.LicenseKey.Created;
-                this.Customer = result.LicenseKey.Customer;
-                this.DataObjects = result.LicenseKey.DataObjects;
-                this.Expires = result.LicenseKey.Expires;
-                this.F1 = result.LicenseKey.F1;
-                this.F2 = result.LicenseKey.F2;
-                this.F3 = result.LicenseKey.F3;
-                this.F4 = result.LicenseKey.F4;
-                this.F5 = result.LicenseKey.F5;
-                this.F6 = result.LicenseKey.F6;
-                this.F7 = result.LicenseKey.F7;
-                this.F8 = result.LicenseKey.F8;
-                this.GlobalId = result.LicenseKey.GlobalId;
-                this.ID = result.LicenseKey.ID;
-                this.Key = result.LicenseKey.Key;
-                this.MaxNoOfMachines = result.LicenseKey.MaxNoOfMachines;
-                this.Notes = result.LicenseKey.Notes;
-                this.Period = result.LicenseKey.Period;
-                this.ProductId = result.LicenseKey.ProductId;
-                this.Signature = result.LicenseKey.Signature;
-                this.SignDate = result.LicenseKey.SignDate;
-                this.TrialActivation = result.LicenseKey.TrialActivation;
-                return true;
+                updated = GetVerifiedUpdate(token);
             }
-            return false;
+            else
+            {
+                var parameters = new KeyInfoModel { ProductId = ProductId, Key = Key, Sign = sign };
+                var result = SKM.V3.Methods.Key.GetKey(token, parameters);
+                updated = result?.Result == ResultType.Success ? result.LicenseKey : null;
+            }
 
+            if (updated == null)
+                return false;
+
+            ActivatedMachines = updated.ActivatedMachines;
+            AllowedMachines = updated.AllowedMachines;
+            Block = updated.Block;
+            Created = updated.Created;
+            Customer = updated.Customer;
+            DataObjects = updated.DataObjects;
+            Expires = updated.Expires;
+            F1 = updated.F1;
+            F2 = updated.F2;
+            F3 = updated.F3;
+            F4 = updated.F4;
+            F5 = updated.F5;
+            F6 = updated.F6;
+            F7 = updated.F7;
+            F8 = updated.F8;
+            GlobalId = updated.GlobalId;
+            ID = updated.ID;
+            Key = updated.Key;
+            MaxNoOfMachines = updated.MaxNoOfMachines;
+            Notes = updated.Notes;
+            Period = updated.Period;
+            ProductId = updated.ProductId;
+            Signature = updated.Signature;
+            SignDate = updated.SignDate;
+            TrialActivation = updated.TrialActivation;
+            Reseller = updated.Reseller;
+            RawResponse = updated.RawResponse;
+            return true;
+        }
+
+        private LicenseKey GetVerifiedUpdate(string token)
+        {
+            // A raw object deserialized without verification has no trusted key.
+            if (refreshRequest == null || string.IsNullOrEmpty(refreshRequest.Key) ||
+                refreshRequest.ProductId != ProductId ||
+                !string.Equals(refreshRequest.Key, Key, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+#if NET10_0_OR_GREATER
+            var result = SKM.V3.Methods.Key.GetKey(token, refreshRequest, refreshPublicKey);
+            return result?.Result == ResultType.Success ? result.LicenseKey : null;
+#else
+            // Earlier targets support RSA StringSign only.
+            var response = HelperMethods.SendSignedLicenseRequest(refreshRequest, "key/getkey/", token,
+                null, null, refreshRequest.LicenseServerUrl);
+            if (response?.Result != ResultType.Success)
+                return null;
+
+            response.RequestServerUrl = refreshRequest.LicenseServerUrl;
+            var updated = FromResponse(refreshPublicKey, response);
+            if (updated == null || updated.ProductId != refreshRequest.ProductId ||
+                !string.Equals(updated.Key, refreshRequest.Key, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return updated;
+#endif
         }
 
         /// <summary>

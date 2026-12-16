@@ -79,7 +79,7 @@ namespace SKM.V3.Methods
         public static KeyInfoResult Activate(string token, ActivateModel parameters, string publicKey)
         {
             ArgumentNullException.ThrowIfNull(parameters);
-            return RequestVerifiedLicense(token, parameters, publicKey, parameters.ProductId, parameters.Key, "key/activate/");
+            return RequestVerifiedLicense(token, parameters, publicKey, parameters.ProductId, parameters.Key, parameters.FieldsToReturn, "key/activate/");
         }
 
         /// <summary>Retrieves a license and verifies the response with the trusted RSA or ML-DSA-44 public key.</summary>
@@ -88,11 +88,11 @@ namespace SKM.V3.Methods
         public static KeyInfoResult GetKey(string token, KeyInfoModel parameters, string publicKey)
         {
             ArgumentNullException.ThrowIfNull(parameters);
-            return RequestVerifiedLicense(token, parameters, publicKey, parameters.ProductId, parameters.Key, "key/getkey/");
+            return RequestVerifiedLicense(token, parameters, publicKey, parameters.ProductId, parameters.Key, parameters.FieldsToReturn, "key/getkey/");
         }
 
         private static KeyInfoResult RequestVerifiedLicense(string token, RequestModel parameters, string publicKey,
-            int productId, string licenseKey, string action)
+            int productId, string licenseKey, int fieldsToReturn, string action)
         {
             bool mlDsa;
             string serverUrl = null;
@@ -119,6 +119,9 @@ namespace SKM.V3.Methods
             {
                 if (mlDsa != (response.SignedPayload != null))
                     throw new CryptographicException("The response uses an unexpected signature format.");
+
+                response.RequestServerUrl = serverUrl;
+                response.RequestFieldsToReturn = fieldsToReturn;
 
                 LicenseKey license;
                 KeyMetadata metadata;
@@ -196,6 +199,8 @@ namespace SKM.V3.Methods
             }
 
             var res = HelperMethods.SendRequestToWebAPI3<RawResponse>(parameters, "/key/activate/", token, modelVersion: 3);
+            if (res != null)
+                res.RequestServerUrl = LicenseServerUrl;
             return res;
         }
 
@@ -219,6 +224,8 @@ namespace SKM.V3.Methods
             };
 
             var res = HelperMethods.SendRequestToWebAPI3<RawResponse>(parameters, "/key/getkey/", token, modelVersion: 3);
+            if (res != null)
+                res.RequestServerUrl = LicenseServerUrl;
             return res;
         }
 

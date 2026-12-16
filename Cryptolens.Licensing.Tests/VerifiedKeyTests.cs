@@ -131,7 +131,6 @@ public sealed class VerifiedKeyTests
         Assert.IsNull(information);
     }
 
-#if NET10_0_OR_GREATER
     private const int ProductId = 42;
     private const string LicenseCode = "fixture-license";
     private const string MixedCaseCode = "FiXtUrE-LiCeNsE";
@@ -154,6 +153,143 @@ public sealed class VerifiedKeyTests
         }
     };
 
+    // Keep requests in this process even when testing a missing server override.
+    private static void WithDefaultServer(LoopbackServer server, Action test)
+    {
+        var field = typeof(SKM.V3.Internal.HelperMethods).GetField("SERVER",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var previous = field.GetValue(null);
+        field.SetValue(null, server.BaseUrl + "/api/");
+        try { test(); }
+        finally { field.SetValue(null, previous); }
+    }
+
+    [TestMethod]
+    public void RsaRefreshReplacesTheSignedResponse()
+    {
+        using var signer = RSA.Create(2048);
+        CheckVerifiedRefresh(signer.ToXmlString(false), claims => SignRsaClaims(signer, claims, null), false);
+    }
+
+#if NET10_0_OR_GREATER
+    [TestMethod]
+    public void MlDsaRefreshReplacesTheSignedResponse()
+    {
+        if (!MLDsa.IsSupported)
+            Assert.Inconclusive("The platform provider does not support ML-DSA.");
+
+#pragma warning disable SYSLIB5006
+        using var signer = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
+        var publicKey = Convert.ToBase64String(signer.ExportSubjectPublicKeyInfo());
+#pragma warning restore SYSLIB5006
+        CheckVerifiedRefresh(publicKey, claims => SignMlDsa(signer, claims, false).Envelope, true);
+    }
+#endif
+
+    private static void CheckVerifiedRefresh(string publicKey, Func<object, string> sign, bool mlDsa)
+    {
+        var claims = Claims();
+        var original = sign(claims);
+        claims["Key"] = MixedCaseCode;
+        claims["F1"] = true;
+        claims["Reseller"] = new { Id = 987, Name = "Updated reseller" };
+        var updated = sign(claims);
+        var invalid = JsonSerializer.Deserialize<Dictionary<string, object>>(updated)!;
+        invalid["signature"] = "AA==";
+        var invalidSignature = JsonSerializer.Serialize(invalid);
+        claims["ProductId"] = ProductId + 1;
+        var wrongProduct = sign(claims);
+        claims["ProductId"] = ProductId;
+        claims["Key"] = "another-license";
+        var wrongLicense = sign(claims);
+
+        using var fallback = new LoopbackServer(200, "OK", "{\"result\":1}");
+        using var server = new LoopbackServer(200, "OK", original, updated, wrongProduct, wrongLicense, invalidSignature,
+            "{\"result\":0,\"licenseKey\":{\"F1\":false}}", "{\"result\":1}");
+        WithDefaultServer(fallback, () =>
+        {
+#if NET10_0_OR_GREATER
+            var request = new ActivateModel
+            {
+                ProductId = ProductId, Key = LicenseCode, FieldsToReturn = 7,
+                OSInfo = "", LicenseServerUrl = server.BaseUrl
+            };
+            var license = Key.Activate(Token, request, publicKey).LicenseKey;
+            request.LicenseServerUrl = fallback.BaseUrl;
+            request.FieldsToReturn = 0;
+#else
+            var raw = Key.Activate(Token, ProductId, LicenseCode, OSInfo: "", LicenseServerUrl: server.BaseUrl);
+            var license = LicenseKey.FromResponse(publicKey, raw);
+#endif
+            Assert.IsNotNull(license);
+            Assert.IsFalse(license.F1);
+            Assert.IsTrue(license.Refresh(Token));
+            StringAssert.StartsWith(server.Request!, "POST /api/key/getkey/ ");
+            StringAssert.Contains(server.Request!, "Sign=True");
+            StringAssert.Contains(server.Request!, "SignMethod=StringSign");
+            Assert.AreEqual(mlDsa, server.Request!.Contains("LicenseFormat=MLDsaV1", StringComparison.Ordinal));
+#if NET10_0_OR_GREATER
+            StringAssert.Contains(server.Request!, "FieldsToReturn=7");
+#endif
+            Assert.AreEqual(MixedCaseCode, license.Key);
+            Assert.IsTrue(license.F1);
+            Assert.AreEqual("Updated reseller", license.Reseller.Name);
+            Assert.IsNotNull(license.HasValidSignature(publicKey));
+
+            var saved = license.SaveAsString();
+            Assert.IsFalse(saved.Contains(server.BaseUrl, StringComparison.Ordinal));
+            Assert.IsFalse(saved.Contains(Token, StringComparison.Ordinal));
+            var loaded = new LicenseKey().LoadFromString(publicKey, saved);
+            Assert.IsNotNull(loaded);
+            Assert.IsTrue(loaded.F1);
+            Assert.IsNotNull(loaded.HasValidSignature(publicKey));
+
+            Assert.IsFalse(license.Refresh(Token, true));   // Different product
+            Assert.IsFalse(license.Refresh(Token, false));  // Different license
+            Assert.IsFalse(license.Refresh(Token));         // Invalid signature
+            Assert.IsFalse(license.Refresh(Token));         // Unsigned response
+            Assert.IsFalse(license.Refresh(Token));         // Server error
+            Assert.AreEqual(saved, license.SaveAsString());
+            Assert.IsTrue(license.F1);
+            Assert.IsNotNull(license.HasValidSignature(publicKey));
+            Assert.IsNull(fallback.Request);
+        });
+
+        using var hosted = new LoopbackServer(200, "OK", updated);
+        WithDefaultServer(hosted, () =>
+        {
+            var file = JsonSerializer.Deserialize<Dictionary<string, object>>(original)!;
+            file["RequestServerUrl"] = fallback.BaseUrl;
+            file["RequestFieldsToReturn"] = 42;
+            var loaded = new LicenseKey().LoadFromString(publicKey, JsonSerializer.Serialize(file));
+            Assert.IsNotNull(loaded);
+            Assert.IsTrue(loaded.Refresh(Token, false));
+            Assert.IsTrue(loaded.F1);
+            Assert.IsNotNull(loaded.HasValidSignature(publicKey));
+            StringAssert.Contains(hosted.Request!, "Sign=True");
+            StringAssert.Contains(hosted.Request!, "FieldsToReturn=0");
+        });
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void LegacyRefreshPreservesTheSignOption(bool sign)
+    {
+        var envelope = JsonSerializer.Serialize(new { result = 0, licenseKey = new { ProductId, Key = LicenseCode, F1 = true } });
+        using var server = new LoopbackServer(200, "OK", envelope);
+        WithDefaultServer(server, () =>
+        {
+            var license = new LicenseKey { ProductId = ProductId, Key = LicenseCode };
+            Assert.IsTrue(license.Refresh(Token, sign));
+            Assert.IsTrue(license.F1);
+            Assert.IsNull(license.RawResponse);
+            StringAssert.Contains(server.Request!, "Sign=" + sign);
+            StringAssert.Contains(server.Request!, "SignMethod=LinqSign");
+        });
+    }
+
+#if NET10_0_OR_GREATER
     [TestMethod]
     public void RsaOverloadsAndConfiguredClientVerifySignedResponses()
     {
@@ -187,6 +323,12 @@ public sealed class VerifiedKeyTests
     {
         var claims = Claims();
         claims["MaxNoOfMachines"] = limit;
+        return SignRsaClaims(signer, claims, metadata);
+    }
+#endif
+
+    private static string SignRsaClaims(RSA signer, object claims, KeyMetadata? metadata)
+    {
         var payload = JsonSerializer.SerializeToUtf8Bytes(claims);
         return JsonSerializer.Serialize(new
         {
@@ -197,6 +339,7 @@ public sealed class VerifiedKeyTests
         });
     }
 
+#if NET10_0_OR_GREATER
     [TestMethod]
     [DataRow("valid", ResultType.Success)]
     [DataRow("unsigned", ResultType.Error)]
@@ -306,6 +449,11 @@ public sealed class VerifiedKeyTests
 
 #pragma warning disable SYSLIB5006
         using var signer = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
+        return SignMlDsa(signer, claims, usePem);
+    }
+
+    private static (string PublicKey, string Envelope) SignMlDsa(MLDsa signer, object claims, bool usePem)
+    {
         var publicDer = signer.ExportSubjectPublicKeyInfo();
         var publicKey = usePem ? signer.ExportSubjectPublicKeyInfoPem() : Convert.ToBase64String(publicDer);
 #pragma warning restore SYSLIB5006

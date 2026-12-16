@@ -24,7 +24,7 @@ This library is aimed at users who plan to target environments other than Window
 	  <AssemblyOriginatorKeyFile>..\cryptolens.snk</AssemblyOriginatorKeyFile>
 
 	  <PackageTags>licensing system, SKGL, serial key management, http://app.cryptolens.io/ , skgl extension, SKM Client API, cryptolens</PackageTags>
-    <PackageReleaseNotes>Verify RSA and ML-DSA-44 licenses with Key.Activate and Key.GetKey on .NET 10. Use TryGetFloatingLicenseInformation when the access token restricts license data.</PackageReleaseNotes>
+    <PackageReleaseNotes>Verify RSA and ML-DSA-44 licenses with Key.Activate and Key.GetKey on .NET 10. Refresh keeps verified licenses signed. GetFloatingLicenseInformation now throws ArgumentException when the machine limit is zero or hidden, or usage is unavailable. Use TryGetFloatingLicenseInformation to handle unknown seat counts.</PackageReleaseNotes>
 
 
   <PackageLicenseFile>LICENSE</PackageLicenseFile>

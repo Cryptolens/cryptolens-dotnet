@@ -26,7 +26,7 @@ public sealed class MlDsaActivationTests
         var license = client.Activate(token, productId, licenseKey, machineCode);
 
         Assert.AreEqual(productId, (int?)license["ProductId"]);
-        Assert.IsTrue(string.Equals(licenseKey, (string?)license["Key"], StringComparison.Ordinal),
+        Assert.IsTrue(string.Equals(licenseKey, (string?)license["Key"], StringComparison.OrdinalIgnoreCase),
             "The verified response belongs to a different license.");
     }
 

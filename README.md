@@ -24,6 +24,8 @@ On .NET 10 or later, pass your public key as the third argument to `Key.Activate
 
 For hosted licensing, copy the RSA public key as XML from QuickStart or the one-line **ML-DSA Publisher Public Key** from **Account Security**. The SDK also accepts the ML-DSA public key in PEM format. Use an access token with **Activate** permission and replace the sample product ID and license key with your own.
 
+For both `Key.Activate` and `Key.GetKey`, the verified overloads need the license key in the response. If you restrict the fields returned by the access token or set `FieldsToReturn`, keep the **Key** field visible.
+
 ```csharp
 using SKM.V3;
 using SKM.V3.Methods;
@@ -60,6 +62,12 @@ var current = Key.GetKey(token, new KeyInfoModel
     Key = request.Key
 }, publicKey);
 ```
+
+### Refresh a verified license
+
+Call `license.Refresh(token)` with a token that has **GetKey** permission. The SDK verifies the update with the same public key before replacing the license. If the call returns `false`, the previous license is unchanged. Check the updated license conditions before enabling features or saving the license again.
+
+The SDK keeps a custom `LicenseServerUrl` only in memory. After loading a saved license, `Refresh` uses the hosted API. To refresh through a local License Server after restarting your application, call the verified `Key.GetKey` overload with your configured `LicenseServerUrl` and public key.
 
 ### Metadata and floating licenses
 
