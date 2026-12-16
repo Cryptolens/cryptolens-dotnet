@@ -262,40 +262,44 @@ namespace SKM.V3
 #endif
             }
 
-            var licenseBytes = Convert.FromBase64String(response.LicenseKey);
-            var signatureBytes = Convert.FromBase64String(response.Signature);
-
-            bool verificationResult = false;
+            if (string.IsNullOrEmpty(response.LicenseKey) || string.IsNullOrEmpty(response.Signature))
+                return null;
 
             try
             {
+                var licenseBytes = Convert.FromBase64String(response.LicenseKey);
+                var signatureBytes = Convert.FromBase64String(response.Signature);
 
 #if NET40 || NET45 || NET46 || NET35 || NET47 || NET471 || NET48
-                RSACryptoServiceProvider rsa = new RSACryptoServiceProvider(2048);
-                rsa.FromXmlString(RSAPubKey);
+                using (var rsa = new RSACryptoServiceProvider(2048))
+                {
+                    rsa.FromXmlString(RSAPubKey);
+                    if (!rsa.VerifyData(licenseBytes, "SHA256", signatureBytes))
+                        return null;
+                }
 #else
-            RSA rsa = RSA.Create();
-            rsa.ImportParameters(SecurityMethods.FromXMLString(RSAPubKey));
+                using (var rsa = RSA.Create())
+                {
+                    rsa.ImportParameters(SecurityMethods.FromXMLString(RSAPubKey));
+                    if (!rsa.VerifyData(licenseBytes, signatureBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+                        return null;
+                }
 #endif
 
-#if NET40 || NET45 || NET46 || NET35 || NET47 || NET471 || NET48
-                verificationResult = rsa.VerifyData(licenseBytes, "SHA256", signatureBytes);
-#else
-            verificationResult = rsa.VerifyData(licenseBytes, signatureBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-#endif
+                var data = JsonConvert.DeserializeObject<LicenseKeyPI>(System.Text.Encoding.UTF8.GetString(licenseBytes));
+                if (data == null)
+                    return null;
+
+                var license = data.ToLicenseKey();
+                license.RawResponse = response;
+                return license;
             }
-            catch (Exception ex) { }
-
-            if(!verificationResult)
+            catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
+                ex is FormatException || ex is JsonException || ex is System.Xml.XmlException ||
+                ex is InvalidOperationException || ex is OverflowException || ex is NotSupportedException)
             {
                 return null;
             }
-
-
-            var license = JsonConvert.DeserializeObject<LicenseKeyPI>(System.Text.UTF8Encoding.UTF8.GetString(licenseBytes)).ToLicenseKey();
-            license.RawResponse = response;
-
-            return license;
         }
 
         // Keep public equality compatible. Signature verification also covers the

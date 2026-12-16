@@ -6,9 +6,9 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Company>Cryptolens AB</Company>
     <Authors>Cryptolens AB</Authors>
-    <Version>4.0.54</Version>
-    <AssemblyVersion>4.0.54.1</AssemblyVersion>
-    <FileVersion>4.0.54.1</FileVersion>
+    <Version>4.0.55</Version>
+    <AssemblyVersion>4.0.55.1</AssemblyVersion>
+    <FileVersion>4.0.55.1</FileVersion>
     <Description>An API documentation can be found at https://help.cryptolens.io/api/dotnet/.
 
 This is a client API that serves as an interface to Devolens (formerly Cryptolens) Web API (app.cryptolens.io/docs/api/).
@@ -24,7 +24,7 @@ This library is aimed at users who plan to target environments other than Window
 	  <AssemblyOriginatorKeyFile>..\cryptolens.snk</AssemblyOriginatorKeyFile>
 
 	  <PackageTags>licensing system, SKGL, serial key management, http://app.cryptolens.io/ , skgl extension, SKM Client API, cryptolens</PackageTags>
-    <PackageReleaseNotes>Release notes available at https://help.cryptolens.io/api/dotnet/articles/v4054.html</PackageReleaseNotes>
+    <PackageReleaseNotes>Verify RSA and ML-DSA-44 licenses with Key.Activate and Key.GetKey on .NET 10. Use TryGetFloatingLicenseInformation when the access token restricts license data.</PackageReleaseNotes>
 
 
   <PackageLicenseFile>LICENSE</PackageLicenseFile>
@@ -32,6 +32,7 @@ This library is aimed at users who plan to target environments other than Window
   <PackageLicenseExpression></PackageLicenseExpression>
     
   <PackageIcon>iconcryptolens.png</PackageIcon>
+  <PackageReadmeFile>README.md</PackageReadmeFile>
     
   </PropertyGroup>
 
@@ -66,6 +67,7 @@ This library is aimed at users who plan to target environments other than Window
       <Pack>True</Pack>
       <PackagePath></PackagePath>
     </None>
+    <None Include="..\README.md" Pack="true" PackagePath="" />
     <None Include="iconcryptolens.png">
       <Pack>True</Pack>
       <PackagePath></PackagePath>

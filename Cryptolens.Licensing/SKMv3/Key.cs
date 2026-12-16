@@ -74,7 +74,8 @@ namespace SKM.V3.Methods
 
 #if NET10_0_OR_GREATER
         /// <summary>Activates a license and verifies the response with the trusted RSA or ML-DSA-44 public key.</summary>
-        /// <remarks>Handled request, key, and signature failures return <see cref="ResultType.Error"/>.</remarks>
+        /// <remarks>Returned RSA metadata must have its own valid signature. ML-DSA metadata comes from the
+        /// signed payload. Metadata can be absent. Verification failures return <see cref="ResultType.Error"/>.</remarks>
         public static KeyInfoResult Activate(string token, ActivateModel parameters, string publicKey)
         {
             ArgumentNullException.ThrowIfNull(parameters);
@@ -82,7 +83,8 @@ namespace SKM.V3.Methods
         }
 
         /// <summary>Retrieves a license and verifies the response with the trusted RSA or ML-DSA-44 public key.</summary>
-        /// <remarks>Handled request, key, and signature failures return <see cref="ResultType.Error"/>.</remarks>
+        /// <remarks>Returned RSA metadata must have its own valid signature. ML-DSA metadata comes from the
+        /// signed payload. Metadata can be absent. Verification failures return <see cref="ResultType.Error"/>.</remarks>
         public static KeyInfoResult GetKey(string token, KeyInfoModel parameters, string publicKey)
         {
             ArgumentNullException.ThrowIfNull(parameters);
@@ -124,14 +126,21 @@ namespace SKM.V3.Methods
                 {
                     license = LicenseServerMlDsa.VerifySavedLicense(response, publicKey, out var signedMetadata);
                     metadata = signedMetadata?.ToObject<KeyMetadata>();
+                    if (metadata != null && signedMetadata.GetValue(nameof(KeyMetadata.UsedFloatingMachines), StringComparison.OrdinalIgnoreCase) == null)
+                        metadata.UsedFloatingMachines = -1;
                 }
                 else
                 {
                     license = LicenseKey.FromResponse(publicKey, response);
+
+                    // The RSA license signature covers only the license. Metadata is signed separately.
                     metadata = response.Metadata;
+                    if (metadata != null && !metadata.VerifySignature(publicKey))
+                        return new KeyInfoResult { Result = ResultType.Error, Message = "The RSA metadata signature is invalid." };
                 }
 
-                if (license == null || license.ProductId != productId || license.Key != licenseKey)
+                if (license == null || license.ProductId != productId ||
+                    !string.Equals(license.Key, licenseKey, StringComparison.OrdinalIgnoreCase))
                     throw new CryptographicException("The signed license does not match the request.");
 
                 return new KeyInfoResult { Result = ResultType.Success, LicenseKey = license, Metadata = metadata, Message = response.Message };

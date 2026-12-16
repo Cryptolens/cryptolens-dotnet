@@ -59,7 +59,8 @@ namespace SKM.V3.Methods
             var signed = VerifySignedPayload(response, trustedPublicKeyPem, Format);
             if (!(signed["license"] is JObject license) ||
                 license["ProductId"]?.Type != JTokenType.Integer || (int)license["ProductId"] != productId ||
-                license["Key"]?.Type != JTokenType.String || (string)license["Key"] != licenseKey)
+                license["Key"]?.Type != JTokenType.String ||
+                !string.Equals((string)license["Key"], licenseKey, StringComparison.OrdinalIgnoreCase))
             {
                 throw new CryptographicException("The signed license claims do not match the request.");
             }

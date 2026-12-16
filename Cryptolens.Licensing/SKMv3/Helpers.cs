@@ -797,33 +797,55 @@ namespace SKM.V3.Methods
             return licenseKey.IsOnRightMachine(machineCode, isFloatingLicense, allowOverdraft).IsValid();
         }
 
-        /// <summary>
-        /// Returns floating license related information.
-        /// </summary>
+        /// <summary>Returns the number of used, available and overdraft devices.</summary>
+        /// <exception cref="ArgumentException">The activation failed, the machine limit is not positive, or usage is unavailable.</exception>
         public static FloatingLicenseInformation GetFloatingLicenseInformation(ActivateModel activationModel, KeyInfoResult activationResult)
         {
-            if (activationResult?.LicenseKey == null || activationResult.Metadata == null)
-                throw new ArgumentException("Floating license information requires a license and its metadata.", nameof(activationResult));
+            if (!TryGetFloatingLicenseInformation(activationModel, activationResult, out var information))
+                throw new ArgumentException("Floating license information requires a successful activation with a positive machine limit and a usage count.");
 
-            return GetFloatingLicenseInformation(activationModel.MaxOverdraft,
-                activationResult.LicenseKey.MaxNoOfMachines,
-                activationResult.Metadata.UsedFloatingMachines);
+            return information;
         }
 
-        /// <summary>
-        /// Returns floating license related information.
-        /// </summary>
+        /// <summary>Returns false and sets information to null unless activation succeeded with a positive machine limit and a known usage count.</summary>
+        public static bool TryGetFloatingLicenseInformation(ActivateModel activationModel, KeyInfoResult activationResult,
+            out FloatingLicenseInformation information)
+        {
+            information = null;
+            if (activationModel == null || activationResult?.Result != ResultType.Success ||
+                activationResult.LicenseKey == null || activationResult.Metadata == null)
+                return false;
+
+            return TryGetFloatingLicenseInformation(activationModel.MaxOverdraft,
+                activationResult.LicenseKey.MaxNoOfMachines, activationResult.Metadata.UsedFloatingMachines, out information);
+        }
+
+        /// <summary>Returns the number of used, available and overdraft devices.</summary>
+        /// <exception cref="ArgumentException">The machine limit is not positive or usage is unavailable.</exception>
         public static FloatingLicenseInformation GetFloatingLicenseInformation(int MaxOverdraft, int MaxNoOfMachines, int UsedFloatingMachines)
         {
-            if (MaxNoOfMachines < 0 || UsedFloatingMachines < 0)
-                throw new ArgumentException("Floating license information requires both the machine limit and the number of used machines.");
+            if (!TryGetFloatingLicenseInformation(MaxOverdraft, MaxNoOfMachines, UsedFloatingMachines, out var information))
+                throw new ArgumentException("Floating license information requires a positive machine limit and a usage count.");
 
-            return new FloatingLicenseInformation
+            return information;
+        }
+
+        /// <summary>Returns false and sets information to null if the machine limit is not positive or usage is unavailable.</summary>
+        public static bool TryGetFloatingLicenseInformation(int maxOverdraft, int maxNoOfMachines, int usedFloatingMachines,
+            out FloatingLicenseInformation information)
+        {
+            information = null;
+            // A zero limit can mean unlimited devices or a limit hidden in an RSA response.
+            if (maxNoOfMachines <= 0 || usedFloatingMachines < 0)
+                return false;
+
+            information = new FloatingLicenseInformation
             {
-                AvailableDevices = MaxNoOfMachines + MaxOverdraft - UsedFloatingMachines,
-                UsedDevices = UsedFloatingMachines,
-                OverdraftDevices = System.Math.Max(0, UsedFloatingMachines - MaxNoOfMachines)
+                AvailableDevices = maxNoOfMachines + maxOverdraft - usedFloatingMachines,
+                UsedDevices = usedFloatingMachines,
+                OverdraftDevices = System.Math.Max(0, usedFloatingMachines - maxNoOfMachines)
             };
+            return true;
         }
 
         /// <summary>

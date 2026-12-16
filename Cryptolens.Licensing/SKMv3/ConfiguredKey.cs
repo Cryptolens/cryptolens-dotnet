@@ -105,7 +105,8 @@ namespace SKM.V3.Methods
                 throw new CryptographicException("The response does not contain a signed RSA license.");
 
             var license = LicenseKey.FromResponse(publicKey, response);
-            if (license == null || license.ProductId != productId || license.Key != licenseKey)
+            if (license == null || license.ProductId != productId ||
+                !string.Equals(license.Key, licenseKey, StringComparison.OrdinalIgnoreCase))
                 throw new CryptographicException("The signed RSA license is invalid or does not match the request.");
 
             return JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(response.LicenseKey)));

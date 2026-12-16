@@ -26,13 +26,7 @@ public sealed class VerifiedKeyTests
             UsedFloatingMachines = 1,
             LicenseStatus = includeStatus ? new LicenseStatus { IsValid = true } : null
         };
-        var data = JsonSerializer.SerializeToUtf8Bytes(metadata);
-        metadata.Signature = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            Version = 1,
-            Data = Convert.ToBase64String(data),
-            Signature = Convert.ToBase64String(signer.SignData(data, HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1))
-        }));
+        SignMetadata(signer, metadata);
 
         Assert.IsTrue(metadata.VerifySignature(publicKey));
         metadata.UsedFloatingMachines++;
@@ -47,9 +41,100 @@ public sealed class VerifiedKeyTests
         Assert.IsFalse(metadata.VerifySignature(publicKey));
     }
 
+    private static void SignMetadata(RSA signer, KeyMetadata metadata)
+    {
+        var data = JsonSerializer.SerializeToUtf8Bytes(metadata);
+        metadata.Signature = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Version = 1,
+            Data = Convert.ToBase64String(data),
+            Signature = Convert.ToBase64String(signer.SignData(data, HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1))
+        }));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("not-base64")]
+    [DataRow("AA==")]
+    public void DamagedRsaResponsesFailVerificationWithoutThrowing(string? damaged)
+    {
+        using var signer = RSA.Create(2048);
+        var publicKey = signer.ToXmlString(false);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { ProductId = 42, Key = "example" });
+        var response = new RawResponse
+        {
+            Result = ResultType.Success,
+            LicenseKey = Convert.ToBase64String(payload),
+            Signature = Convert.ToBase64String(signer.SignData(payload, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+        };
+        var license = LicenseKey.FromResponse(publicKey, response);
+        Assert.IsNotNull(license);
+        Assert.IsNotNull(license.HasValidSignature(publicKey));
+
+        var signature = response.Signature;
+        response.Signature = damaged;
+        Assert.IsNull(license.HasValidSignature(publicKey));
+        Assert.IsNull(LicenseKey.FromResponse(publicKey, response));
+
+        response.Signature = signature;
+        response.LicenseKey = damaged;
+        Assert.IsNull(license.HasValidSignature(publicKey));
+        Assert.IsNull(LicenseKey.FromResponse(publicKey, response));
+    }
+
+    [TestMethod]
+    [DataRow(-1, 0)]
+    [DataRow(0, 0)]
+    [DataRow(0, 2)]
+    [DataRow(5, -1)]
+    public void UnknownAvailabilityDoesNotProduceFloatingLicenseInformation(int limit, int used)
+    {
+        var request = new ActivateModel();
+        var result = new KeyInfoResult
+        {
+            Result = ResultType.Success,
+            LicenseKey = new LicenseKey { MaxNoOfMachines = limit },
+            Metadata = new KeyMetadata { UsedFloatingMachines = used }
+        };
+
+        Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(request, result, out var fromResult));
+        Assert.IsNull(fromResult);
+        Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(0, limit, used, out var fromCounts));
+        Assert.IsNull(fromCounts);
+        Assert.Throws<ArgumentException>(() => Helpers.GetFloatingLicenseInformation(request, result));
+        Assert.Throws<ArgumentException>(() => Helpers.GetFloatingLicenseInformation(0, limit, used));
+    }
+
+    [TestMethod]
+    public void TryGetFloatingLicenseInformationRequiresBothCountsAndPreservesOverdraft()
+    {
+        var request = new ActivateModel { MaxOverdraft = 2 };
+        var result = new KeyInfoResult { Result = ResultType.Success, LicenseKey = new LicenseKey { MaxNoOfMachines = 5 } };
+        Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(request, result, out var information));
+        Assert.IsNull(information);
+
+        result.Metadata = new KeyMetadata { UsedFloatingMachines = 0 };
+        Assert.IsTrue(Helpers.TryGetFloatingLicenseInformation(request, result, out information));
+        Assert.AreEqual(7, information.AvailableDevices);
+        Assert.AreEqual(0, information.OverdraftDevices);
+
+        result.Metadata.UsedFloatingMachines = 6;
+        Assert.IsTrue(Helpers.TryGetFloatingLicenseInformation(request, result, out information));
+        Assert.AreEqual(1, information.AvailableDevices);
+        Assert.AreEqual(6, information.UsedDevices);
+        Assert.AreEqual(1, information.OverdraftDevices);
+        Assert.AreEqual(information.AvailableDevices, Helpers.GetFloatingLicenseInformation(request, result).AvailableDevices);
+
+        result.Result = ResultType.Error;
+        Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(request, result, out information));
+        Assert.IsNull(information);
+    }
+
 #if NET10_0_OR_GREATER
     private const int ProductId = 42;
     private const string LicenseCode = "fixture-license";
+    private const string MixedCaseCode = "FiXtUrE-LiCeNsE";
     private const string Token = "fixture-token";
 
     private static Dictionary<string, object?> Claims() => new()
@@ -74,15 +159,96 @@ public sealed class VerifiedKeyTests
     {
         using var signer = RSA.Create(2048);
         var publicKey = signer.ToXmlString(false);
-        var payload = JsonSerializer.SerializeToUtf8Bytes(Claims());
-        var envelope = JsonSerializer.Serialize(new
+        VerifyModelRequests(publicKey, RsaEnvelope(signer, null), mlDsa: false);
+    }
+
+    [TestMethod]
+    public void VerifiedRsaActivationWithHiddenLimitDoesNotReportSeatAvailability()
+    {
+        using var signer = RSA.Create(2048);
+        var metadata = new KeyMetadata { ActivatedMachines = -1, UsedFloatingMachines = 2 };
+        SignMetadata(signer, metadata);
+        using var server = new LoopbackServer(200, "OK", RsaEnvelope(signer, metadata, limit: 0));
+        var request = new ActivateModel
+        {
+            ProductId = ProductId, Key = LicenseCode, FloatingTimeInterval = 120,
+            Metadata = true, OSInfo = "", LicenseServerUrl = server.BaseUrl
+        };
+        var result = Key.Activate(Token, request, signer.ToXmlString(false));
+
+        Assert.AreEqual(ResultType.Success, result.Result, result.Message);
+        Assert.AreEqual(2, result.Metadata.UsedFloatingMachines);
+        Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(request, result, out var seats));
+        Assert.IsNull(seats);
+        Assert.Throws<ArgumentException>(() => Helpers.GetFloatingLicenseInformation(request, result));
+    }
+
+    private static string RsaEnvelope(RSA signer, KeyMetadata? metadata, int limit = 5)
+    {
+        var claims = Claims();
+        claims["MaxNoOfMachines"] = limit;
+        var payload = JsonSerializer.SerializeToUtf8Bytes(claims);
+        return JsonSerializer.Serialize(new
         {
             result = 0,
             licenseKey = Convert.ToBase64String(payload),
-            signature = Convert.ToBase64String(signer.SignData(payload, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+            signature = Convert.ToBase64String(signer.SignData(payload, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)),
+            metadata
         });
+    }
 
-        VerifyModelRequests(publicKey, envelope, mlDsa: false);
+    [TestMethod]
+    [DataRow("valid", ResultType.Success)]
+    [DataRow("unsigned", ResultType.Error)]
+    [DataRow("modified", ResultType.Error)]
+    [DataRow("malformed", ResultType.Error)]
+    [DataRow("wrong-key", ResultType.Error)]
+    public void VerifiedRsaRequestsRequireAuthenticMetadataWhenPresent(string variant, ResultType expected)
+    {
+        using var signer = RSA.Create(2048);
+        var publicKey = signer.ToXmlString(false);
+        var metadata = new KeyMetadata { ActivatedMachines = 3, UsedFloatingMachines = 1 };
+        if (variant == "wrong-key")
+        {
+            using var other = RSA.Create(2048);
+            SignMetadata(other, metadata);
+        }
+        else if (variant != "unsigned")
+        {
+            SignMetadata(signer, metadata);
+        }
+
+        if (variant == "modified")
+            metadata.UsedFloatingMachines++;
+        if (variant == "malformed")
+            metadata.Signature = "invalid";
+
+        var envelope = RsaEnvelope(signer, metadata);
+        using var activateServer = new LoopbackServer(200, "OK", envelope);
+        using var getServer = new LoopbackServer(200, "OK", envelope);
+        var activation = Key.Activate(Token, new ActivateModel
+        {
+            ProductId = ProductId, Key = LicenseCode, Metadata = true, OSInfo = "", LicenseServerUrl = activateServer.BaseUrl
+        }, publicKey);
+        var current = Key.GetKey(Token, new KeyInfoModel
+        {
+            ProductId = ProductId, Key = LicenseCode, Metadata = true, LicenseServerUrl = getServer.BaseUrl
+        }, publicKey);
+
+        foreach (var result in new[] { activation, current })
+        {
+            Assert.AreEqual(expected, result.Result, result.Message);
+            if (expected == ResultType.Success)
+            {
+                Assert.AreEqual(LicenseCode, result.LicenseKey.Key);
+                Assert.AreEqual(1, result.Metadata.UsedFloatingMachines);
+            }
+            else
+            {
+                Assert.IsNull(result.LicenseKey);
+                Assert.IsNull(result.Metadata);
+            }
+        }
     }
 
     [TestMethod]
@@ -99,6 +265,25 @@ public sealed class VerifiedKeyTests
 
         var (publicKey, envelope) = SignMlDsa(claims, usePem);
         VerifyModelRequests(publicKey, envelope, mlDsa: true, expectedLimit);
+    }
+
+    [TestMethod]
+    public void MlDsaActivationFileMatchesLicenseKeyIgnoringCaseOnly()
+    {
+        var (publicKey, envelope) = SignMlDsa(Claims(), true);
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, envelope);
+            var license = LicenseServerMlDsa.VerifyActivationFile(path, publicKey, ProductId, MixedCaseCode);
+            Assert.AreEqual(LicenseCode, (string?)license["Key"]);
+            Assert.Throws<CryptographicException>(() =>
+                LicenseServerMlDsa.VerifyActivationFile(path, publicKey, ProductId, LicenseCode + "-other"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [TestMethod]
@@ -191,7 +376,7 @@ public sealed class VerifiedKeyTests
         var activation = new ActivateModel
         {
             ProductId = ProductId,
-            Key = LicenseCode,
+            Key = MixedCaseCode,
             MachineCode = "fixture-device",
             FloatingTimeInterval = 120,
             MaxOverdraft = 2,
@@ -203,8 +388,13 @@ public sealed class VerifiedKeyTests
         };
         var activated = Key.Activate(Token, activation, publicKey);
         AssertVerified(activated, publicKey, mlDsa, expectedLimit);
-        if (expectedLimit < 0)
+        if (mlDsa)
+        {
+            // The signed fixture includes metadata but omits the floating usage count.
+            Assert.AreEqual(-1, activated.Metadata.UsedFloatingMachines);
+            Assert.IsFalse(Helpers.TryGetFloatingLicenseInformation(activation, activated, out _));
             Assert.Throws<ArgumentException>(() => Helpers.GetFloatingLicenseInformation(activation, activated));
+        }
         Assert.IsFalse(activation.Sign);
         Assert.AreEqual("", activation.OSInfo);
         AssertRequest(activationServer, "activate", mlDsa);
@@ -218,7 +408,7 @@ public sealed class VerifiedKeyTests
         var current = Key.GetKey(Token, new KeyInfoModel
         {
             ProductId = ProductId,
-            Key = LicenseCode,
+            Key = MixedCaseCode,
             FieldsToReturn = 7,
             Metadata = true,
             LicenseServerUrl = getServer.BaseUrl
@@ -231,19 +421,33 @@ public sealed class VerifiedKeyTests
         var mismatch = Key.GetKey(Token, new KeyInfoModel
         {
             ProductId = ProductId + 1,
-            Key = LicenseCode,
+            Key = MixedCaseCode,
             LicenseServerUrl = mismatchServer.BaseUrl
         }, publicKey);
         Assert.AreEqual(ResultType.Error, mismatch.Result);
         Assert.IsNull(mismatch.LicenseKey);
 
+        using var otherKeyServer = new LoopbackServer(200, "OK", envelope);
+        var otherKey = Key.GetKey(Token, new KeyInfoModel
+        {
+            ProductId = ProductId,
+            Key = LicenseCode + "-other",
+            LicenseServerUrl = otherKeyServer.BaseUrl
+        }, publicKey);
+        Assert.AreEqual(ResultType.Error, otherKey.Result);
+        Assert.IsNull(otherKey.LicenseKey);
+
         using var configuredActivateServer = new LoopbackServer(200, "OK", envelope);
         var configuredActivate = new ConfiguredKey(publicKey, serverUrl: configuredActivateServer.BaseUrl);
-        Assert.AreEqual(LicenseCode, (string?)configuredActivate.Activate(Token, ProductId, LicenseCode, "fixture-device")["Key"]);
+        Assert.AreEqual(LicenseCode, (string?)configuredActivate.Activate(Token, ProductId, MixedCaseCode, "fixture-device")["Key"]);
 
         using var configuredGetServer = new LoopbackServer(200, "OK", envelope);
         var configuredGetKey = new ConfiguredKey(publicKey, serverUrl: configuredGetServer.BaseUrl);
-        Assert.AreEqual(LicenseCode, (string?)configuredGetKey.GetKey(Token, ProductId, LicenseCode)["Key"]);
+        Assert.AreEqual(LicenseCode, (string?)configuredGetKey.GetKey(Token, ProductId, MixedCaseCode)["Key"]);
+
+        using var configuredOtherServer = new LoopbackServer(200, "OK", envelope);
+        var configuredOther = new ConfiguredKey(publicKey, serverUrl: configuredOtherServer.BaseUrl);
+        Assert.Throws<CryptographicException>(() => configuredOther.GetKey(Token, ProductId, LicenseCode + "-other"));
     }
 
     private static void AssertVerified(KeyInfoResult result, string publicKey, bool mlDsa, int expectedLimit)
@@ -268,6 +472,7 @@ public sealed class VerifiedKeyTests
             Assert.IsNull(copy.HasValidSignature(publicKey));
         }
 
+        RejectChange(key => key.Key = MixedCaseCode);
         RejectChange(key => key.ID++);
         RejectChange(key => key.GlobalId++);
         RejectChange(key => key.Reseller.Name = "changed");
@@ -282,6 +487,7 @@ public sealed class VerifiedKeyTests
     {
         Assert.IsNotNull(server.Request);
         StringAssert.StartsWith(server.Request, $"POST /api/key/{operation}/ ");
+        StringAssert.Contains(server.Request, "Key=" + MixedCaseCode);
         StringAssert.Contains(server.Request, "Sign=True");
         StringAssert.Contains(server.Request, "SignMethod=StringSign");
         StringAssert.Contains(server.Request, "Metadata=True");
