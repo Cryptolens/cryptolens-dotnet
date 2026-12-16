@@ -24,10 +24,11 @@ internal sealed class LoopbackServer : IDisposable
 
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         BaseUrl = "http://127.0.0.1:" + port;
-        serverTask = Task.Run(ServeOneRequestAsync);
+        serverTask = ServeOneRequestAsync();
     }
 
     internal string BaseUrl { get; }
+    internal string? Request { get; private set; }
 
     public void Dispose()
     {
@@ -50,7 +51,7 @@ internal sealed class LoopbackServer : IDisposable
         using TcpClient client = await listener.AcceptTcpClientAsync();
         using NetworkStream stream = client.GetStream();
 
-        await ReadRequestAsync(stream);
+        Request = await ReadRequestAsync(stream);
 
         byte[] bodyBytes = Encoding.UTF8.GetBytes(responseBody);
         string headers = string.Format(
@@ -70,7 +71,7 @@ internal sealed class LoopbackServer : IDisposable
         await stream.FlushAsync();
     }
 
-    private static async Task ReadRequestAsync(NetworkStream stream)
+    private static async Task<string> ReadRequestAsync(NetworkStream stream)
     {
         List<byte> request = new List<byte>();
         byte[] buffer = new byte[1024];
@@ -100,6 +101,8 @@ internal sealed class LoopbackServer : IDisposable
                 }
             }
         }
+
+        return Encoding.UTF8.GetString(request.ToArray());
     }
 
     private static int FindHeaderEnd(List<byte> request)

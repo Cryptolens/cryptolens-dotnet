@@ -13,7 +13,7 @@ namespace SKM.V3.Methods
     /// <summary>Requests and verifies ML-DSA licenses from an on-premises License Server.</summary>
     public static class LicenseServerMlDsa
     {
-        private const string Format = "MLDsaV1";
+        internal const string Format = "MLDsaV1";
 
         /// <summary>Indicates whether the current operating system supports ML-DSA.</summary>
         public static bool IsSupported => MLDsa.IsSupported;
@@ -97,7 +97,10 @@ namespace SKM.V3.Methods
             }, trustedPublisherKeyPem, productId, licenseKey);
         }
 
-        internal static JObject VerifySavedClaims(RawResponse response, string trustedKey)
+        internal static JObject VerifySavedClaims(RawResponse response, string trustedKey) =>
+            VerifySavedClaims(response, trustedKey, out _);
+
+        internal static JObject VerifySavedClaims(RawResponse response, string trustedKey, out JObject metadata)
         {
             var signed = VerifySignedPayload(new SignedResponse
             {
@@ -115,6 +118,7 @@ namespace SKM.V3.Methods
                 throw new CryptographicException("The saved license lacks claims required by the LicenseKey model.");
             }
 
+            metadata = signed["metadata"] as JObject;
             return claims;
         }
 

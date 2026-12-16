@@ -62,7 +62,7 @@ namespace SKM.V3.Internal
             }
             else
             {
-                throw new Exception("Invalid XML RSA key.");
+                throw new CryptographicException("Invalid XML RSA key.");
             }
 
             return parameters;

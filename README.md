@@ -190,35 +190,48 @@ With .NET 10 and a supported OS crypto provider, use `SKM.V3.Methods.LicenseServ
 
 Request the pilot format from the on-premises License Server with `LicenseFormat=MLDsaV1` on the form POST to `Activate` or `GetKey`. Apply the application's machine, lease and expiry rules to the authenticated claims. Existing RSA requests use the established SDK methods.
 
-## Choose the signature algorithm in configuration
+## Verify licenses with Key.Activate and Key.GetKey
 
-On .NET 10, the existing `LicenseKey.LoadFromString` and `LoadFromFile` extension
-methods also accept an ML-DSA-44 public key in the `RSAPubKey` argument. The
-legacy license model requires the expiry, block status, and machine limit claims.
-`SaveAsString` preserves the signed response for offline verification.
+On .NET 10, pass the trusted public key to the model-based overloads to select the signature algorithm. Use RSA XML for RSA. For ML-DSA-44, use a supported OS crypto provider and pass either PEM or a one-line Base64 SubjectPublicKeyInfo public key.
 
-The configured Activate and GetKey methods return verified claims. When the algorithm option is omitted, the configured client detects it from the public key. RSA uses `RSAKeyValue` XML. To use ML-DSA-44, supply the trusted public key as a PEM string or a single line of standard Base64 containing its DER SubjectPublicKeyInfo, without the PEM header and footer. The existing ML-DSA verification helpers accept both key encodings.
-
-Replace the example strings with your trusted public key, access token, and license key. Set the machine code and product ID for your application. For on-premises licensing, set `serverUrl` to the local License Server address, such as `http://licenses.internal:8080`. Use the publisher key for hosted or relayed signatures and the server response key for locally signed licenses. Apply the application's machine, expiry and lease policy after verification.
-
-`ConfiguredKey` and the existing offline loader select the algorithm from the trusted key. Use RSA XML for RSA or a PEM or one-line ML-DSA-44 key on .NET 10. Check the loaded license for `null` and compare its product ID and license key to the expected values.
-
-Call the operation you need. Activate can assign a device, GetKey reads the license, and loading a file works offline.
+The SDK validates the public key before sending the request and verifies the signed license before returning a successful `KeyInfoResult`. Continue to check the result, then apply your application's machine, expiry, and lease rules. If you request RSA metadata, use the separate RSA metadata signature check before trusting it.
 
 ```csharp
 using SKM.V3;
 using SKM.V3.Methods;
+using SKM.V3.Models;
 
 var publicKey = "YOUR_ONE_LINE_ML_DSA_44_PUBLIC_KEY";
 var token = "YOUR_ACTIVATE_AND_GET_KEY_ACCESS_TOKEN";
 var key = "YOUR_LICENSE_KEY";
 const int productId = 1234;
+var machineCode = Helpers.GetMachineCodePI(v: 2);
+var serverUrl = "http://licenses.internal:8080"; // Use null for the hosted API.
 
-var client = new ConfiguredKey(publicKey);
-var activated = client.Activate(token, productId, key, machineCode);
-var current = client.GetKey(token, productId, key);
+var activated = Key.Activate(token, new ActivateModel
+{
+    ProductId = productId,
+    Key = key,
+    MachineCode = machineCode,
+    LicenseServerUrl = serverUrl
+}, publicKey);
+
+var current = Key.GetKey(token, new KeyInfoModel
+{
+    ProductId = productId,
+    Key = key,
+    LicenseServerUrl = serverUrl
+}, publicKey);
+
+if (activated.Result == ResultType.Success)
+    activated.LicenseKey.SaveToFile("license.skm");
+
 var loaded = new LicenseKey().LoadFromFile("license.skm", publicKey);
 ```
+
+Use the publisher key for hosted or relayed signatures and the License Server response key for locally signed licenses. The same offline loader accepts RSA or ML-DSA-44 keys and returns `null` when verification fails. Check the loaded license's product ID and license key against the expected values, then apply your offline license rules.
+
+Existing RSA applications can continue using their current overloads. If your application uses `ConfiguredKey`, it remains available with the same configuration and return types.
 
 ### Verifying ML-DSA activation files
 

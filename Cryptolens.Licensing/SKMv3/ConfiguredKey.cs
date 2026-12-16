@@ -25,6 +25,14 @@ namespace SKM.V3.Methods
         public ConfiguredKey(string publicKey, LicenseSignatureAlgorithm algorithm = LicenseSignatureAlgorithm.Auto,
             string serverUrl = "https://api.cryptolens.io")
         {
+            this.algorithm = ValidatePublicKey(publicKey, algorithm);
+            this.publicKey = publicKey;
+            this.serverUrl = LicenseServerMlDsa.ValidateServerUrl(serverUrl);
+        }
+
+        internal static LicenseSignatureAlgorithm ValidatePublicKey(string publicKey,
+            LicenseSignatureAlgorithm algorithm = LicenseSignatureAlgorithm.Auto)
+        {
             ArgumentException.ThrowIfNullOrWhiteSpace(publicKey);
             if (algorithm == LicenseSignatureAlgorithm.Auto)
             {
@@ -49,9 +57,7 @@ namespace SKM.V3.Methods
                 throw new ArgumentOutOfRangeException(nameof(algorithm));
             }
 
-            this.publicKey = publicKey;
-            this.algorithm = algorithm;
-            this.serverUrl = LicenseServerMlDsa.ValidateServerUrl(serverUrl);
+            return algorithm;
         }
 
         public JObject Activate(string token, int productId, string licenseKey, string machineCode, int floatingTimeInterval = 0)

@@ -55,6 +55,18 @@ namespace SKM.V3.Internal
                                                 int version = 1,
                                                 int modelVersion = 1)
         {
+            return SendRequestToWebAPI3<T>(inputParameters, typeOfAction, token, modelVersion, null, null, null);
+        }
+
+        internal static RawResponse SendSignedLicenseRequest(RequestModel parameters, string action, string token,
+            string licenseFormat, string activationOsInfo, string serverUrl)
+        {
+            return SendRequestToWebAPI3<RawResponse>(parameters, action, token, 3, licenseFormat ?? "", activationOsInfo, serverUrl);
+        }
+
+        private static T SendRequestToWebAPI3<T>(RequestModel inputParameters, string typeOfAction, string token,
+            int modelVersion, string signedLicenseFormat, string activationOsInfo, string serverUrl)
+        {
 #if KeepAliveDisabled
             if (KeepAlive)
             {
@@ -66,6 +78,20 @@ namespace SKM.V3.Internal
             {
                 string server;
                 NameValueCollection requestParameters = CreateRequestParameters(inputParameters, token, modelVersion, out server);
+                if (signedLicenseFormat != null)
+                {
+                    if (serverUrl != null)
+                        server = serverUrl + "/api/";
+
+                    requestParameters["Sign"] = "True";
+                    requestParameters["SignMethod"] = SignMethod.StringSign.ToString();
+                    if (signedLicenseFormat.Length != 0)
+                        requestParameters["LicenseFormat"] = signedLicenseFormat;
+                    else
+                        requestParameters.Remove("LicenseFormat");
+                    if (inputParameters is ActivateModel)
+                        requestParameters["OSInfo"] = activationOsInfo ?? "";
+                }
 
 #if !KeepAliveDisabled
                 if (KeepAlive)

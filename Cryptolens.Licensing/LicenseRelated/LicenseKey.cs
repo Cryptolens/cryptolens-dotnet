@@ -92,7 +92,7 @@ namespace SKM.V3
 
             List<ActivationData> activationData = new List<ActivationData>();
 
-            foreach(var item in ActivatedMachines)
+            foreach (var item in ActivatedMachines ?? Enumerable.Empty<ActivationDataPI>())
             {
                 activationData.Add(new ActivationData() { IP = item.IP, Mid = item.Mid, Time = epoch.AddSeconds(item.Time)});
             }
