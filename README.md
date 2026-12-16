@@ -20,7 +20,7 @@ dotnet add package Cryptolens.Licensing.CrossPlatform --version 4.0.55
 
 ### Activate a license
 
-On .NET 10 or later, pass your public key to `Key.Activate` to verify the response. For RSA, copy the XML public key from **QuickStart**. For ML-DSA-44, copy the one-line publisher public key from **Account Security**.
+On .NET 10 or later, pass your public key to `Key.Activate` to verify the response. For RSA, copy the XML public key from the [Quick Start guide](https://app.cryptolens.io/docs/api/v3/QuickStart). For ML-DSA-44, copy the one-line publisher public key from [Account Security](https://app.cryptolens.io/Security#license-signing-keys).
 
 Use an access token with **Activate** permission. If you restrict the fields returned by the API, keep the **Key** field visible.
 
