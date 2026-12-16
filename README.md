@@ -1,30 +1,28 @@
 # Cryptolens Licensing for .NET
 
-This API serves as a layer that simplifies communication with Cryptolens Web API 2 and 3 (https://app.cryptolens.io/docs/api).
+Use the Cryptolens .NET SDK to activate and verify licenses in your application.
 
-> You can access the documentation of the library at https://help.cryptolens.io/api/dotnet/.
-
-Please check out our guide on common errors during integration: https://help.cryptolens.io/faq/index#troubleshooting-api-errors
+[API reference](https://help.cryptolens.io/api/dotnet/) | [Troubleshooting](https://help.cryptolens.io/faq/index#troubleshooting-api-errors) | [Release notes](https://github.com/Cryptolens/cryptolens-dotnet/blob/master/Cryptolens.Licensing/articles/v4055.md)
 
 ## Getting started
 
-Install [Cryptolens.Licensing](https://www.nuget.org/packages/Cryptolens.Licensing/) for Windows or [Cryptolens.Licensing.CrossPlatform](https://www.nuget.org/packages/Cryptolens.Licensing.CrossPlatform/) for Linux, macOS, Unity or Mono. In Visual Studio, install the package in NuGet Package Manager. From the command line, choose the matching command below.
+On Windows, install [Cryptolens.Licensing](https://www.nuget.org/packages/Cryptolens.Licensing/).
 
 ```shell
 dotnet add package Cryptolens.Licensing --version 4.0.55
 ```
 
+For Linux, macOS, Unity or Mono, use [Cryptolens.Licensing.CrossPlatform](https://www.nuget.org/packages/Cryptolens.Licensing.CrossPlatform/).
+
 ```shell
 dotnet add package Cryptolens.Licensing.CrossPlatform --version 4.0.55
 ```
 
-### Verify a license with Key.Activate
+### Activate a license
 
-On .NET 10 or later, pass your public key as the third argument to `Key.Activate`. The SDK selects the signature format and verifies the response. Existing applications can keep using the earlier RSA overloads or `ConfiguredKey`.
+On .NET 10 or later, pass your public key to `Key.Activate` to verify the response. For RSA, copy the XML public key from **QuickStart**. For ML-DSA-44, copy the one-line publisher public key from **Account Security**.
 
-For hosted licensing, copy the RSA public key as XML from QuickStart or the one-line **ML-DSA Publisher Public Key** from **Account Security**. The SDK also accepts the ML-DSA public key in PEM format. Use an access token with **Activate** permission and replace the sample product ID and license key with your own.
-
-For both `Key.Activate` and `Key.GetKey`, the verified overloads need the license key in the response. If you restrict the fields returned by the access token or set `FieldsToReturn`, keep the **Key** field visible.
+Use an access token with **Activate** permission. If you restrict the fields returned by the API, keep the **Key** field visible.
 
 ```csharp
 using SKM.V3;
@@ -51,66 +49,11 @@ var license = result.LicenseKey;
 // Check the license conditions your application relies on before enabling features.
 ```
 
-The SDK checks that the signed product ID and license key match the request. License keys are compared case-insensitively. Your application still needs to enforce its [license conditions](https://help.cryptolens.io/examples/key-verification), including expiry, machine locking, features and floating leases where applicable.
-
-To check a license without activating a device, use an access token with **GetKey** permission.
-
-```csharp
-var current = Key.GetKey(token, new KeyInfoModel
-{
-    ProductId = request.ProductId,
-    Key = request.Key
-}, publicKey);
-```
-
-### Refresh a verified license
-
-Call `license.Refresh(token)` with a token that has **GetKey** permission. The SDK verifies the update with the same public key before replacing the license. If the call returns `false`, the previous license is unchanged. Check the updated license conditions before enabling features or saving the license again.
-
-The SDK keeps a custom `LicenseServerUrl` only in memory. After loading a saved license, `Refresh` uses the hosted API. To refresh through a local License Server after restarting your application, call the verified `Key.GetKey` overload with your configured `LicenseServerUrl` and public key.
-
-### Metadata and floating licenses
-
-Set `Metadata = true` on the request if you need metadata. The overloads that take a public key verify the separate RSA metadata signature when metadata is present. If that signature is missing or invalid, the call returns `ResultType.Error`. For ML-DSA, the SDK reads metadata from the signed payload. Access token permissions can still make `result.Metadata` null.
-
-To check floating license usage without activating a machine, set `Metadata = true` and `FloatingTimeInterval = 120` on the `KeyInfoModel` passed to `Key.GetKey`. Replace `120` with the interval in seconds you use for activation. After a successful call, read `current.Metadata?.UsedFloatingMachines`. A missing value or `-1` means the count is unavailable.
-
-For a floating activation, use the same request and result to check availability.
-
-```csharp
-if (Helpers.TryGetFloatingLicenseInformation(request, result, out var seats))
-    System.Console.WriteLine(seats.AvailableDevices);
-else
-    System.Console.WriteLine("Seat counts are unavailable.");
-```
-
-If `result.LicenseKey.Refresh(token)` succeeds, `result.Metadata` still holds the old usage count. To check availability again, call `Key.GetKey` as described above and pass the new result to `TryGetFloatingLicenseInformation` with the original activation request.
-
-Seat availability requires a positive machine limit and a known usage count. A limit of `0` can mean unlimited devices or a limit hidden in an RSA response. The SDK reports an omitted ML-DSA limit as `-1`. If availability cannot be calculated, `TryGetFloatingLicenseInformation` returns `false` and sets the output to `null`. The existing `GetFloatingLicenseInformation` methods now throw `ArgumentException` in this case. See the [release notes](https://github.com/Cryptolens/cryptolens-dotnet/blob/master/Cryptolens.Licensing/articles/v4055.md).
-
-### Offline verification and License Server
-
-After the license passes your checks, save the signed response. Load it with the same trusted public key on the next launch.
-
-```csharp
-license.SaveToFile("license.skm");
-
-// On the next launch
-var saved = new LicenseKey().LoadFromFile("license.skm", publicKey);
-```
-
-The loader returns `null` if verification fails. Check the expected product ID, license key, age and other [offline license conditions](https://help.cryptolens.io/examples/offline-verification) before using a saved license.
-
-For a local License Server, set `LicenseServerUrl` on the request. Use the License Server response public key for locally signed responses and the publisher public key for relayed Devolens responses.
-
-For a downloaded ML-DSA activation file, `LicenseServerMlDsa.VerifyActivationFile(path, publicKey, productId, licenseKey)` verifies the file against the publisher key and expected license. It accepts files up to 8 MiB.
-
-### Example code
-* [Key verification](https://help.cryptolens.io/examples/key-verification)
-* [Offline verification](https://help.cryptolens.io/examples/offline-verification)
-
 ### Recommended articles
 
+* [Key verification](https://help.cryptolens.io/examples/key-verification)
+* [Offline verification](https://help.cryptolens.io/examples/offline-verification)
+* [License Server](https://github.com/Cryptolens/license-server)
 * [Unity 3D / Mono](https://help.cryptolens.io/getting-started/unity)
 * [AutoCAD](https://cryptolens.io/2019/01/autocad-plugin-software-licensing/)
 * [Rhinoceros / Grasshoper](https://cryptolens.io/2019/01/protecting-rhinoceros-plugins-with-software-licensing/)
