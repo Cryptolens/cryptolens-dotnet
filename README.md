@@ -8,29 +8,102 @@ Please check out our guide on common errors during integration: https://help.cry
 
 ## Getting started
 
-### Install Nuget package
+Install [Cryptolens.Licensing](https://www.nuget.org/packages/Cryptolens.Licensing/) for Windows or [Cryptolens.Licensing.CrossPlatform](https://www.nuget.org/packages/Cryptolens.Licensing.CrossPlatform/) for Linux, macOS, Unity or Mono. In Visual Studio, install the package in NuGet Package Manager. From the command line, choose the matching command below.
 
-In Visual Studio package manager
-```
-PM> Install-Package Cryptolens.Licensing
-```
-
-Using dotnet CLI
-```
-dotnet add package Cryptolens.Licensing
+```shell
+dotnet add package Cryptolens.Licensing --version 4.0.55
 ```
 
-**If you are targeting Mac, Linux or Unity/Mono, we recommend to use the cross platform version of that package.**
-
-In Visual Studio package manager
-```
-PM> Install-Package Cryptolens.Licensing.CrossPlatform
+```shell
+dotnet add package Cryptolens.Licensing.CrossPlatform --version 4.0.55
 ```
 
-Using dotnet CLI
+### Verify a license with Key.Activate
+
+On .NET 10 or later, pass your public key as the third argument to `Key.Activate`. The SDK selects the signature format and verifies the response. Existing applications can keep using the earlier RSA overloads or `ConfiguredKey`.
+
+For hosted licensing, copy the RSA public key as XML from QuickStart or the one-line **ML-DSA Publisher Public Key** from **Account Security**. The SDK also accepts the ML-DSA public key in PEM format. Use an access token with **Activate** permission and replace the sample product ID and license key with your own.
+
+For both `Key.Activate` and `Key.GetKey`, the verified overloads need the license key in the response. If you restrict the fields returned by the access token or set `FieldsToReturn`, keep the **Key** field visible.
+
+```csharp
+using SKM.V3;
+using SKM.V3.Methods;
+using SKM.V3.Models;
+
+var publicKey = "YOUR_PUBLIC_KEY";
+var token = "YOUR_ACCESS_TOKEN";
+var request = new ActivateModel
+{
+    ProductId = 1234,
+    Key = "YOUR_LICENSE_KEY",
+    MachineCode = Helpers.GetMachineCodePI(v: 2)
+};
+
+var result = Key.Activate(token, request, publicKey);
+if (result.Result == ResultType.Error || result.LicenseKey == null)
+{
+    System.Console.WriteLine(result.Message);
+    return;
+}
+
+var license = result.LicenseKey;
+// Check the license conditions your application relies on before enabling features.
 ```
-dotnet add package Cryptolens.Licensing.CrossPlatform
+
+The SDK checks that the signed product ID and license key match the request. License keys are compared case-insensitively. Your application still needs to enforce its [license conditions](https://help.cryptolens.io/examples/key-verification), including expiry, machine locking, features and floating leases where applicable.
+
+To check a license without activating a device, use an access token with **GetKey** permission.
+
+```csharp
+var current = Key.GetKey(token, new KeyInfoModel
+{
+    ProductId = request.ProductId,
+    Key = request.Key
+}, publicKey);
 ```
+
+### Refresh a verified license
+
+Call `license.Refresh(token)` with a token that has **GetKey** permission. The SDK verifies the update with the same public key before replacing the license. If the call returns `false`, the previous license is unchanged. Check the updated license conditions before enabling features or saving the license again.
+
+The SDK keeps a custom `LicenseServerUrl` only in memory. After loading a saved license, `Refresh` uses the hosted API. To refresh through a local License Server after restarting your application, call the verified `Key.GetKey` overload with your configured `LicenseServerUrl` and public key.
+
+### Metadata and floating licenses
+
+Set `Metadata = true` on the request if you need metadata. The overloads that take a public key verify the separate RSA metadata signature when metadata is present. If that signature is missing or invalid, the call returns `ResultType.Error`. For ML-DSA, the SDK reads metadata from the signed payload. Access token permissions can still make `result.Metadata` null.
+
+To check floating license usage without activating a machine, set `Metadata = true` and `FloatingTimeInterval = 120` on the `KeyInfoModel` passed to `Key.GetKey`. Replace `120` with the interval in seconds you use for activation. After a successful call, read `current.Metadata?.UsedFloatingMachines`. A missing value or `-1` means the count is unavailable.
+
+For a floating activation, use the same request and result to check availability.
+
+```csharp
+if (Helpers.TryGetFloatingLicenseInformation(request, result, out var seats))
+    System.Console.WriteLine(seats.AvailableDevices);
+else
+    System.Console.WriteLine("Seat counts are unavailable.");
+```
+
+If `result.LicenseKey.Refresh(token)` succeeds, `result.Metadata` still holds the old usage count. To check availability again, call `Key.GetKey` as described above and pass the new result to `TryGetFloatingLicenseInformation` with the original activation request.
+
+Seat availability requires a positive machine limit and a known usage count. A limit of `0` can mean unlimited devices or a limit hidden in an RSA response. The SDK reports an omitted ML-DSA limit as `-1`. If availability cannot be calculated, `TryGetFloatingLicenseInformation` returns `false` and sets the output to `null`. The existing `GetFloatingLicenseInformation` methods now throw `ArgumentException` in this case. See the [release notes](https://github.com/Cryptolens/cryptolens-dotnet/blob/master/Cryptolens.Licensing/articles/v4055.md).
+
+### Offline verification and License Server
+
+After the license passes your checks, save the signed response. Load it with the same trusted public key on the next launch.
+
+```csharp
+license.SaveToFile("license.skm");
+
+// On the next launch
+var saved = new LicenseKey().LoadFromFile("license.skm", publicKey);
+```
+
+The loader returns `null` if verification fails. Check the expected product ID, license key, age and other [offline license conditions](https://help.cryptolens.io/examples/offline-verification) before using a saved license.
+
+For a local License Server, set `LicenseServerUrl` on the request. Use the License Server response public key for locally signed responses and the publisher public key for relayed Devolens responses.
+
+For a downloaded ML-DSA activation file, `LicenseServerMlDsa.VerifyActivationFile(path, publicKey, productId, licenseKey)` verifies the file against the publisher key and expected license. It accepts files up to 8 MiB.
 
 ### Example code
 * [Key verification](https://help.cryptolens.io/examples/key-verification)
@@ -45,29 +118,9 @@ dotnet add package Cryptolens.Licensing.CrossPlatform
 
 ## Compatibility
 
-To get access to all of the featues in the library, .NET Framework 4.6 or above has to be used. We have summarized the functionality that is included in each framework. Note, .NET Standard means the library can run on multiple platforms (eg. .NET Core), based on the following [document](https://docs.microsoft.com/en-us/dotnet/standard/net-standard).
-
-* **.NET Framework 4.0** - Verifying metadata signatures is not supported.
-* **.NET Framework 4.6** - All features supported.
-* **.NET Standard 2.0** - Computing machine codes is not supported. You can still use the available hash functions to compute a machine code, assuming you can collect machine specific information.
-* **Unity/Linux/Mac** - You need to use the packages in the "Without System.Management" folder on the release page. You can find more info [here](https://help.cryptolens.io/getting-started/unity). 
-
-Cryptolens.Licensing library does also work on Mono (eg. when running on Linux or Unity), however you need to use a special build that does not include System.Management. You can either install it through [NuGet](https://www.nuget.org/packages/Cryptolens.Licensing.CrossPlatform/), download [pre-compiled binaries](https://github.com/Cryptolens/cryptolens-dotnet/releases) (you need to use the library with the name `Cryptolens.Licensing.CrossPlatform`) or compile it yourself using the instructions below.
-
-## Compiling without System.Management (Linux, Unity, Mono)
-The easiest way to get the platform independent library is by either installing it through [NuGet](https://www.nuget.org/packages/Cryptolens.Licensing.CrossPlatform/) or downloading [pre-compiled binaries](https://github.com/Cryptolens/cryptolens-dotnet/releases) (the ones that are called `Cryptolens.Licensing.CrossPlatform.dll`). In this section, we describe how to compile it yourself:
-
-To compile without System.Management, open `Cryptolens.Licensing.csproj` and remove the `<DefineConstants>SYSTEM_MANAGEMENT</DefineConstants>` below inside the `<PropertyGroup>` tag, i.e.
-
-```
-<PropertyGroup>
-    ...
-
-    <DefineConstants>SYSTEM_MANAGEMENT</DefineConstants>   <-- remove this
-</PropertyGroup>
-```
-
-> Make sure there are no other `DefineConstants` definitions later in the file, as these will override the value.
+- **.NET 10 and later** support the public key overloads in both packages. Check `LicenseServerMlDsa.IsSupported` before choosing ML-DSA-44 on a device.
+- **.NET Framework and .NET Standard 2.0** can use the existing RSA methods. When using the older overloads, verify the license and any separately signed metadata explicitly. RSA metadata verification is available on .NET Framework 4.6 and later and .NET Standard 2.0.
+- **Unity and Mono** can use the [cross-platform package](https://help.cryptolens.io/getting-started/unity), which omits System.Management. To build it from source, use `Cryptolens.Licensing.CrossPlatform.csproj`.
 
 ## Other settings
 

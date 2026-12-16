@@ -11,23 +11,22 @@ internal sealed class LoopbackServer : IDisposable
     private readonly Task serverTask;
     private readonly int statusCode;
     private readonly string reasonPhrase;
-    private readonly string responseBody;
 
-    internal LoopbackServer(int statusCode, string reasonPhrase, string responseBody)
+    internal LoopbackServer(int statusCode, string reasonPhrase, string responseBody, params string[] additionalResponses)
     {
         this.statusCode = statusCode;
         this.reasonPhrase = reasonPhrase;
-        this.responseBody = responseBody;
 
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
 
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         BaseUrl = "http://127.0.0.1:" + port;
-        serverTask = Task.Run(ServeOneRequestAsync);
+        serverTask = ServeRequestsAsync(responseBody, additionalResponses);
     }
 
     internal string BaseUrl { get; }
+    internal string? Request { get; private set; }
 
     public void Dispose()
     {
@@ -45,12 +44,19 @@ internal sealed class LoopbackServer : IDisposable
         }
     }
 
-    private async Task ServeOneRequestAsync()
+    private async Task ServeRequestsAsync(string first, string[] remaining)
+    {
+        await ServeOneRequestAsync(first);
+        foreach (var response in remaining)
+            await ServeOneRequestAsync(response);
+    }
+
+    private async Task ServeOneRequestAsync(string responseBody)
     {
         using TcpClient client = await listener.AcceptTcpClientAsync();
         using NetworkStream stream = client.GetStream();
 
-        await ReadRequestAsync(stream);
+        Request = await ReadRequestAsync(stream);
 
         byte[] bodyBytes = Encoding.UTF8.GetBytes(responseBody);
         string headers = string.Format(
@@ -70,7 +76,7 @@ internal sealed class LoopbackServer : IDisposable
         await stream.FlushAsync();
     }
 
-    private static async Task ReadRequestAsync(NetworkStream stream)
+    private static async Task<string> ReadRequestAsync(NetworkStream stream)
     {
         List<byte> request = new List<byte>();
         byte[] buffer = new byte[1024];
@@ -100,6 +106,8 @@ internal sealed class LoopbackServer : IDisposable
                 }
             }
         }
+
+        return Encoding.UTF8.GetString(request.ToArray());
     }
 
     private static int FindHeaderEnd(List<byte> request)

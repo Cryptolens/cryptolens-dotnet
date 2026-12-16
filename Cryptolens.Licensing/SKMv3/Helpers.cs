@@ -1,4 +1,4 @@
-﻿using SKM.V3;
+using SKM.V3;
 
 using SKM.V3.Models;
 using System;
@@ -270,7 +270,7 @@ namespace SKM.V3.Methods
 
         public static OSType GetPlatform()
         {
-#if (NETSTANDARD2_0 || NET471 || NET48)
+#if (NETSTANDARD2_0 || NET471 || NET48 || NET10_0_OR_GREATER)
             if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux))
             {
                 return OSType.Linux;
@@ -797,27 +797,57 @@ namespace SKM.V3.Methods
             return licenseKey.IsOnRightMachine(machineCode, isFloatingLicense, allowOverdraft).IsValid();
         }
 
-        /// <summary>
-        /// Returns floating license related information.
-        /// </summary>
+        /// <summary>Returns the number of used, available and overdraft devices.</summary>
+        /// <exception cref="ArgumentException">The request failed, the machine limit is not positive, or usage is unavailable or stale after a refresh.</exception>
         public static FloatingLicenseInformation GetFloatingLicenseInformation(ActivateModel activationModel, KeyInfoResult activationResult)
         {
-            return GetFloatingLicenseInformation(activationModel.MaxOverdraft,
-                activationResult.LicenseKey.MaxNoOfMachines,
-                activationResult.Metadata.UsedFloatingMachines);
+            if (!TryGetFloatingLicenseInformation(activationModel, activationResult, out var information))
+                throw new ArgumentException("Floating license information requires a positive machine limit and a usage count from the same successful response.");
+
+            return information;
         }
 
-        /// <summary>
-        /// Returns floating license related information.
-        /// </summary>
+        /// <summary>Returns false and sets information to null unless the same successful response supplies a positive machine limit and a known usage count.</summary>
+        /// <remarks>After a successful <see cref="LicenseKey.Refresh(string)"/>, use a new GetKey result with metadata and the same floating interval.</remarks>
+        public static bool TryGetFloatingLicenseInformation(ActivateModel activationModel, KeyInfoResult activationResult,
+            out FloatingLicenseInformation information)
+        {
+            information = null;
+            if (activationModel == null || activationResult?.Result != ResultType.Success ||
+                activationResult.LicenseKey == null || activationResult.Metadata == null ||
+                activationResult.LicenseKey.HasBeenRefreshed)
+                return false;
+
+            return TryGetFloatingLicenseInformation(activationModel.MaxOverdraft,
+                activationResult.LicenseKey.MaxNoOfMachines, activationResult.Metadata.UsedFloatingMachines, out information);
+        }
+
+        /// <summary>Returns the number of used, available and overdraft devices.</summary>
+        /// <exception cref="ArgumentException">The machine limit is not positive or usage is unavailable.</exception>
         public static FloatingLicenseInformation GetFloatingLicenseInformation(int MaxOverdraft, int MaxNoOfMachines, int UsedFloatingMachines)
         {
-            return new FloatingLicenseInformation
+            if (!TryGetFloatingLicenseInformation(MaxOverdraft, MaxNoOfMachines, UsedFloatingMachines, out var information))
+                throw new ArgumentException("Floating license information requires a positive machine limit and a usage count.");
+
+            return information;
+        }
+
+        /// <summary>Returns false and sets information to null if the machine limit is not positive or usage is unavailable.</summary>
+        public static bool TryGetFloatingLicenseInformation(int maxOverdraft, int maxNoOfMachines, int usedFloatingMachines,
+            out FloatingLicenseInformation information)
+        {
+            information = null;
+            // A zero limit can mean unlimited devices or a limit hidden in an RSA response.
+            if (maxNoOfMachines <= 0 || usedFloatingMachines < 0)
+                return false;
+
+            information = new FloatingLicenseInformation
             {
-                AvailableDevices = MaxNoOfMachines + MaxOverdraft - UsedFloatingMachines,
-                UsedDevices = UsedFloatingMachines,
-                OverdraftDevices = System.Math.Max(0, UsedFloatingMachines - MaxNoOfMachines)
+                AvailableDevices = maxNoOfMachines + maxOverdraft - usedFloatingMachines,
+                UsedDevices = usedFloatingMachines,
+                OverdraftDevices = System.Math.Max(0, usedFloatingMachines - maxNoOfMachines)
             };
+            return true;
         }
 
         /// <summary>

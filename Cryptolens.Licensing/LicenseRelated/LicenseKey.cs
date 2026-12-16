@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using SKM.V3.Internal;
 using SKM.V3.Methods;
 using SKM.V3.Models;
@@ -26,12 +26,26 @@ namespace SKM.V3
         public long Created { get; set; }
     }
 
+    internal class ResellerPI
+    {
+        public int Id { get; set; }
+        public int InviteId { get; set; }
+        public int ResellerUserId { get; set; }
+        public long Created { get; set; }
+        public string Name { get; set; }
+        public string Url { get; set; }
+        public string Email { get; set; }
+        public string Phone { get; set; }
+        public string Description { get; set; }
+    }
+
     internal class ActivationDataPI
     {
         public string Mid { get; set; }
         public string IP { get; set; }
         public long Time { get; set; }
         public string FriendlyName { get; set; }
+        public long? FloatingExpires { get; set; }
     }
 
     /// <summary>
@@ -74,6 +88,8 @@ namespace SKM.V3
 
         public CustomerPI Customer { get; set; }
 
+        public ResellerPI Reseller { get; set; }
+
         public List<ActivationDataPI> ActivatedMachines { get; set; }
 
         public bool TrialActivation { get; set; }
@@ -92,9 +108,21 @@ namespace SKM.V3
 
             List<ActivationData> activationData = new List<ActivationData>();
 
-            foreach(var item in ActivatedMachines)
+            foreach (var item in ActivatedMachines ?? Enumerable.Empty<ActivationDataPI>())
             {
-                activationData.Add(new ActivationData() { IP = item.IP, Mid = item.Mid, Time = epoch.AddSeconds(item.Time)});
+                // Older restricted floating responses could include a null placeholder.
+                if (item == null)
+                    continue;
+
+                activationData.Add(new ActivationData
+                {
+                    IP = item.IP,
+                    Mid = item.Mid,
+                    Time = epoch.AddSeconds(item.Time),
+                    FriendlyName = item.FriendlyName,
+                    FloatingExpires = item.FloatingExpires.GetValueOrDefault() == 0
+                        ? (DateTime?)null : epoch.AddSeconds(item.FloatingExpires.Value)
+                });
             }
 
             return new LicenseKey
@@ -123,6 +151,18 @@ namespace SKM.V3
                 Signature = "",
                 TrialActivation = TrialActivation,
                 Customer = Customer != null ?  new Customer() { CompanyName = Customer.CompanyName, Created = epoch.AddSeconds(Customer.Created), Email = Customer.Email, Id = Customer.Id, Name = Customer.Name }: null,
+                Reseller = Reseller == null ? null : new Reseller
+                {
+                    Id = Reseller.Id,
+                    InviteId = Reseller.InviteId,
+                    ResellerUserId = Reseller.ResellerUserId,
+                    Created = epoch.AddSeconds(Reseller.Created),
+                    Name = Reseller.Name,
+                    Url = Reseller.Url,
+                    Email = Reseller.Email,
+                    Phone = Reseller.Phone,
+                    Description = Reseller.Description
+                },
                 ActivatedMachines = activationData
             };
         }
@@ -172,6 +212,11 @@ namespace SKM.V3
 
         public bool TrialActivation { get; set; }
 
+        /// <summary>
+        /// A positive value is the maximum number of machines allowed by the license.
+        /// For RSA, <c>0</c> can mean unlimited machines or a limit hidden by field restrictions.
+        /// For ML-DSA, <c>0</c> means unlimited machines and <c>-1</c> means the limit was omitted.
+        /// </summary>
         public int MaxNoOfMachines { get; set; }
 
         public string AllowedMachines { get; set; }
@@ -186,6 +231,28 @@ namespace SKM.V3
 
         public RawResponse RawResponse { get; set; }
 
+        // Retain the trusted key and request settings in memory only, never the token.
+        [JsonIgnore]
+        private string refreshPublicKey;
+        [JsonIgnore]
+        private KeyInfoModel refreshRequest;
+
+        [JsonIgnore]
+        internal bool HasBeenRefreshed { get; private set; }
+
+        internal void SetVerifiedResponse(RawResponse response, string publicKey)
+        {
+            RawResponse = response;
+            refreshPublicKey = publicKey;
+            refreshRequest = new KeyInfoModel
+            {
+                ProductId = ProductId,
+                Key = Key,
+                LicenseServerUrl = response.RequestServerUrl,
+                FieldsToReturn = response.RequestFieldsToReturn
+            };
+        }
+
         /// <summary>
         /// Creates a license key from a <see cref="RawResponse"/> object that can be obtained when calling
         /// <see cref="Key.Activate(string, int, string, string, bool, int, int)"/>.
@@ -197,40 +264,97 @@ namespace SKM.V3
                 return null;
             }
 
-            var licenseBytes = Convert.FromBase64String(response.LicenseKey);
-            var signatureBytes = Convert.FromBase64String(response.Signature);
+            if (response.SignedPayload != null)
+            {
+#if NET10_0_OR_GREATER
+                if (string.IsNullOrWhiteSpace(RSAPubKey) || RSAPubKey.TrimStart().StartsWith("<", StringComparison.Ordinal))
+                    return null;
 
-            bool verificationResult = false;
+                try
+                {
+                    return LicenseServerMlDsa.VerifySavedLicense(response, RSAPubKey, out _);
+                }
+                catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
+                    ex is FormatException || ex is JsonException || ex is InvalidOperationException ||
+                    ex is PlatformNotSupportedException || ex is System.IO.IOException || ex is OverflowException)
+                {
+                    return null;
+                }
+#else
+                return null;
+#endif
+            }
+
+            if (string.IsNullOrEmpty(response.LicenseKey) || string.IsNullOrEmpty(response.Signature))
+                return null;
 
             try
             {
+                var licenseBytes = Convert.FromBase64String(response.LicenseKey);
+                var signatureBytes = Convert.FromBase64String(response.Signature);
 
 #if NET40 || NET45 || NET46 || NET35 || NET47 || NET471 || NET48
-                RSACryptoServiceProvider rsa = new RSACryptoServiceProvider(2048);
-                rsa.FromXmlString(RSAPubKey);
+                using (var rsa = new RSACryptoServiceProvider(2048))
+                {
+                    rsa.FromXmlString(RSAPubKey);
+                    if (!rsa.VerifyData(licenseBytes, "SHA256", signatureBytes))
+                        return null;
+                }
 #else
-            RSA rsa = RSA.Create();
-            rsa.ImportParameters(SecurityMethods.FromXMLString(RSAPubKey));
+                using (var rsa = RSA.Create())
+                {
+                    rsa.ImportParameters(SecurityMethods.FromXMLString(RSAPubKey));
+                    if (!rsa.VerifyData(licenseBytes, signatureBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+                        return null;
+                }
 #endif
 
-#if NET40 || NET45 || NET46 || NET35 || NET47 || NET471 || NET48
-                verificationResult = rsa.VerifyData(licenseBytes, "SHA256", signatureBytes);
-#else
-            verificationResult = rsa.VerifyData(licenseBytes, signatureBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-#endif
+                var data = JsonConvert.DeserializeObject<LicenseKeyPI>(System.Text.Encoding.UTF8.GetString(licenseBytes));
+                if (data == null)
+                    return null;
+
+                var license = data.ToLicenseKey();
+                license.SetVerifiedResponse(response, RSAPubKey);
+                return license;
             }
-            catch (Exception ex) { }
-
-            if(!verificationResult)
+            catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
+                ex is FormatException || ex is JsonException || ex is System.Xml.XmlException ||
+                ex is InvalidOperationException || ex is OverflowException || ex is NotSupportedException)
             {
                 return null;
             }
+        }
 
+        // Keep public equality compatible. Signature verification also covers the
+        // identifiers, reseller and activation details omitted by legacy Equals.
+        internal bool MatchesSignedLicense(LicenseKey current)
+        {
+            if (!Equals(current) || ID != current.ID || GlobalId != current.GlobalId)
+                return false;
 
-            var license = JsonConvert.DeserializeObject<LicenseKeyPI>(System.Text.UTF8Encoding.UTF8.GetString(licenseBytes)).ToLicenseKey();
-            license.RawResponse = response;
+            if ((Reseller == null) != (current.Reseller == null))
+                return false;
 
-            return license;
+            if (Reseller != null && (Reseller.Id != current.Reseller.Id ||
+                Reseller.InviteId != current.Reseller.InviteId ||
+                Reseller.ResellerUserId != current.Reseller.ResellerUserId ||
+                Reseller.Created != current.Reseller.Created ||
+                Reseller.Name != current.Reseller.Name ||
+                Reseller.Url != current.Reseller.Url ||
+                Reseller.Email != current.Reseller.Email ||
+                Reseller.Phone != current.Reseller.Phone ||
+                Reseller.Description != current.Reseller.Description))
+                return false;
+
+            for (int i = 0; i < ActivatedMachines.Count; i++)
+            {
+                var signed = ActivatedMachines[i];
+                var machine = current.ActivatedMachines[i];
+                if (signed.FriendlyName != machine.FriendlyName || signed.FloatingExpires != machine.FloatingExpires)
+                    return false;
+            }
+
+            return true;
         }
 
         public override bool Equals(object obj)
@@ -374,71 +498,96 @@ namespace SKM.V3
         }
 
         /// <summary>
-        /// Gets the new version of this license from SKM. By default, if the <see cref="Signature"/> field
-        /// ís not null and not empty, SKM will sign the new data too. You can also require this explicitly
-        /// by calling <see cref="Refresh(string, bool)"/>, and setting the second parameter to 'true'.
+        /// Updates this license using a token with GetKey permission. A verified response
+        /// is replaced only after verifying the new response with the same public key.
         /// </summary>
-        /// <param name="token">The access token. Read more at https://app.cryptolens.io/docs/api/v3/Auth </param>
-        /// <remarks>This method uses <see cref="GetKeysModel"/></remarks>
-        /// <returns>Returns true if successful or false otherwise.</returns>
+        /// <returns>False if the update fails. The current license is then unchanged.</returns>
         public bool Refresh(string token)
         {
-            if (Signature != null && Signature != "")
-            {
-                return Refresh(token, true);
-            }
-            return Refresh(token, false);
+            return Refresh(token, !string.IsNullOrEmpty(Signature));
         }
 
-        /// <summary>
-        /// Gets the new version of this license from SKM.
-        /// </summary>
-        /// <param name="token">The access token. Read more at https://app.cryptolens.io/docs/api/v3/Auth </param>
-        /// <param name="sign">If true, SKM will sign the current license key object.</param>
-        /// <remarks>This method uses <see cref="GetKeysModel"/></remarks>
-        /// <returns>Returns true if successful or false otherwise.</returns>
+        /// <summary>Updates this license using a token with GetKey permission.</summary>
+        /// <param name="token">The access token.</param>
+        /// <param name="sign">Request a signature for a legacy license. Verified RSA and
+        /// ML-DSA responses always require a verified replacement, even when false.</param>
+        /// <returns>False if the update fails. The current license is then unchanged.</returns>
         public bool Refresh(string token, bool sign)
         {
-            var parameters = new KeyInfoModel
+            LicenseKey updated;
+            if (refreshRequest != null || RawResponse != null)
             {
-                ProductId = ProductId,
-                Key = Key,
-                Sign = sign
-            };
-
-            var result = SKM.V3.Methods.Key.GetKey(token, parameters);
-
-            if (result != null && result.Result == ResultType.Success)
-            {
-                this.ActivatedMachines = result.LicenseKey.ActivatedMachines;
-                this.AllowedMachines = result.LicenseKey.AllowedMachines;
-                this.Block = result.LicenseKey.Block;
-                this.Created = result.LicenseKey.Created;
-                this.Customer = result.LicenseKey.Customer;
-                this.DataObjects = result.LicenseKey.DataObjects;
-                this.Expires = result.LicenseKey.Expires;
-                this.F1 = result.LicenseKey.F1;
-                this.F2 = result.LicenseKey.F2;
-                this.F3 = result.LicenseKey.F3;
-                this.F4 = result.LicenseKey.F4;
-                this.F5 = result.LicenseKey.F5;
-                this.F6 = result.LicenseKey.F6;
-                this.F7 = result.LicenseKey.F7;
-                this.F8 = result.LicenseKey.F8;
-                this.GlobalId = result.LicenseKey.GlobalId;
-                this.ID = result.LicenseKey.ID;
-                this.Key = result.LicenseKey.Key;
-                this.MaxNoOfMachines = result.LicenseKey.MaxNoOfMachines;
-                this.Notes = result.LicenseKey.Notes;
-                this.Period = result.LicenseKey.Period;
-                this.ProductId = result.LicenseKey.ProductId;
-                this.Signature = result.LicenseKey.Signature;
-                this.SignDate = result.LicenseKey.SignDate;
-                this.TrialActivation = result.LicenseKey.TrialActivation;
-                return true;
+                updated = GetVerifiedUpdate(token);
             }
-            return false;
+            else
+            {
+                var parameters = new KeyInfoModel { ProductId = ProductId, Key = Key, Sign = sign };
+                var result = SKM.V3.Methods.Key.GetKey(token, parameters);
+                updated = result?.Result == ResultType.Success ? result.LicenseKey : null;
+            }
 
+            if (updated == null)
+                return false;
+
+            // Refresh replaces the license in place but leaves the original
+            // KeyInfoResult holding the usage count from the previous response.
+            HasBeenRefreshed = true;
+            ActivatedMachines = updated.ActivatedMachines;
+            AllowedMachines = updated.AllowedMachines;
+            Block = updated.Block;
+            Created = updated.Created;
+            Customer = updated.Customer;
+            DataObjects = updated.DataObjects;
+            Expires = updated.Expires;
+            F1 = updated.F1;
+            F2 = updated.F2;
+            F3 = updated.F3;
+            F4 = updated.F4;
+            F5 = updated.F5;
+            F6 = updated.F6;
+            F7 = updated.F7;
+            F8 = updated.F8;
+            GlobalId = updated.GlobalId;
+            ID = updated.ID;
+            Key = updated.Key;
+            MaxNoOfMachines = updated.MaxNoOfMachines;
+            Notes = updated.Notes;
+            Period = updated.Period;
+            ProductId = updated.ProductId;
+            Signature = updated.Signature;
+            SignDate = updated.SignDate;
+            TrialActivation = updated.TrialActivation;
+            Reseller = updated.Reseller;
+            RawResponse = updated.RawResponse;
+            return true;
+        }
+
+        private LicenseKey GetVerifiedUpdate(string token)
+        {
+            // A raw object deserialized without verification has no trusted key.
+            if (refreshRequest == null || string.IsNullOrEmpty(refreshRequest.Key) ||
+                refreshRequest.ProductId != ProductId ||
+                !string.Equals(refreshRequest.Key, Key, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+#if NET10_0_OR_GREATER
+            var result = SKM.V3.Methods.Key.GetKey(token, refreshRequest, refreshPublicKey);
+            return result?.Result == ResultType.Success ? result.LicenseKey : null;
+#else
+            // Earlier targets support RSA StringSign only.
+            var response = HelperMethods.SendSignedLicenseRequest(refreshRequest, "key/getkey/", token,
+                null, null, refreshRequest.LicenseServerUrl);
+            if (response?.Result != ResultType.Success)
+                return null;
+
+            response.RequestServerUrl = refreshRequest.LicenseServerUrl;
+            var updated = FromResponse(refreshPublicKey, response);
+            if (updated == null || updated.ProductId != refreshRequest.ProductId ||
+                !string.Equals(updated.Key, refreshRequest.Key, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return updated;
+#endif
         }
 
         /// <summary>

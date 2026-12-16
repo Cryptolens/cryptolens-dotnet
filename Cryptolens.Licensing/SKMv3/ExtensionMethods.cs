@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -89,6 +89,18 @@ namespace SKM.V3
         /// </summary>
         public static string SaveAsString(this LicenseKey licenseKey)
         {
+            if (licenseKey?.RawResponse?.SignedPayload != null)
+            {
+                var response = licenseKey.RawResponse;
+                return Newtonsoft.Json.JsonConvert.SerializeObject(new
+                {
+                    result = (int)response.Result,
+                    message = response.Message,
+                    signedPayload = response.SignedPayload,
+                    signature = response.Signature
+                });
+            }
+
             if(licenseKey?.RawResponse != null)
             {
                 // new protocol
@@ -106,7 +118,7 @@ namespace SKM.V3
             {
                 var response = Newtonsoft.Json.JsonConvert.DeserializeObject<RawResponse>(serializedLicenseObject);
 
-                if (!string.IsNullOrEmpty(response.LicenseKey))
+                if (response.SignedPayload != null || !string.IsNullOrEmpty(response.LicenseKey))
                 {
                     return LicenseKey.FromResponse(RSAPubKey, response);
                 }
@@ -175,7 +187,7 @@ namespace SKM.V3
                     return false;
                 }
 
-                return license.Equals(licenseKey);
+                return license.MatchesSignedLicense(licenseKey);
             }
 
             if (licenseKey?.Signature != "")

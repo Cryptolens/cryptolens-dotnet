@@ -58,21 +58,104 @@ namespace SKM.V3.Methods
         {
             if (parameters != null)
             {
-                if (parameters.OSInfo == null)
-                {
-                    try
-                    {
-                        parameters.OSInfo = Helpers.GetOSStats();
-                    }
-                    catch { }
-                }
-                else if (parameters.OSInfo == "")
-                {
-                    parameters.OSInfo = null;
-                }
+                parameters.OSInfo = GetActivationOsInfo(parameters.OSInfo);
             }
             return HelperMethods.SendRequestToWebAPI3<KeyInfoResult>(parameters, "/key/activate/", token, modelVersion: 3);
         }
+
+        private static string GetActivationOsInfo(string osInfo)
+        {
+            if (osInfo != null)
+                return osInfo.Length == 0 ? null : osInfo;
+
+            try { return Helpers.GetOSStats(); }
+            catch { return null; }
+        }
+
+#if NET10_0_OR_GREATER
+        /// <summary>Activates a license and verifies the response with the trusted RSA or ML-DSA-44 public key.</summary>
+        /// <remarks>Returned RSA metadata must have its own valid signature. ML-DSA metadata comes from the
+        /// signed payload. Metadata can be absent. Verification failures return <see cref="ResultType.Error"/>.</remarks>
+        public static KeyInfoResult Activate(string token, ActivateModel parameters, string publicKey)
+        {
+            ArgumentNullException.ThrowIfNull(parameters);
+            return RequestVerifiedLicense(token, parameters, publicKey, parameters.ProductId, parameters.Key, parameters.FieldsToReturn, "key/activate/");
+        }
+
+        /// <summary>Retrieves a license and verifies the response with the trusted RSA or ML-DSA-44 public key.</summary>
+        /// <remarks>Returned RSA metadata must have its own valid signature. ML-DSA metadata comes from the
+        /// signed payload. Metadata can be absent. Verification failures return <see cref="ResultType.Error"/>.</remarks>
+        public static KeyInfoResult GetKey(string token, KeyInfoModel parameters, string publicKey)
+        {
+            ArgumentNullException.ThrowIfNull(parameters);
+            return RequestVerifiedLicense(token, parameters, publicKey, parameters.ProductId, parameters.Key, parameters.FieldsToReturn, "key/getkey/");
+        }
+
+        private static KeyInfoResult RequestVerifiedLicense(string token, RequestModel parameters, string publicKey,
+            int productId, string licenseKey, int fieldsToReturn, string action)
+        {
+            bool mlDsa;
+            string serverUrl = null;
+            try
+            {
+                mlDsa = ConfiguredKey.ValidatePublicKey(publicKey) == LicenseSignatureAlgorithm.MlDsa44;
+                if (!string.IsNullOrEmpty(parameters.LicenseServerUrl))
+                    serverUrl = LicenseServerMlDsa.ValidateServerUrl(parameters.LicenseServerUrl);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is CryptographicException ||
+                ex is FormatException || ex is PlatformNotSupportedException || ex is System.Xml.XmlException ||
+                ex is InvalidOperationException)
+            {
+                return new KeyInfoResult { Result = ResultType.Error, Message = "The trusted public key or server URL is invalid or unsupported." };
+            }
+
+            var osInfo = parameters is ActivateModel activation ? GetActivationOsInfo(activation.OSInfo) : null;
+            var response = HelperMethods.SendSignedLicenseRequest(parameters, action, token,
+                mlDsa ? LicenseServerMlDsa.Format : null, osInfo, serverUrl);
+            if (response == null || response.Result != ResultType.Success)
+                return new KeyInfoResult { Result = ResultType.Error, Message = response?.Message ?? "The license request failed." };
+
+            try
+            {
+                if (mlDsa != (response.SignedPayload != null))
+                    throw new CryptographicException("The response uses an unexpected signature format.");
+
+                response.RequestServerUrl = serverUrl;
+                response.RequestFieldsToReturn = fieldsToReturn;
+
+                LicenseKey license;
+                KeyMetadata metadata;
+                if (mlDsa)
+                {
+                    license = LicenseServerMlDsa.VerifySavedLicense(response, publicKey, out var signedMetadata);
+                    metadata = signedMetadata?.ToObject<KeyMetadata>();
+                    if (metadata != null && signedMetadata.GetValue(nameof(KeyMetadata.UsedFloatingMachines), StringComparison.OrdinalIgnoreCase) == null)
+                        metadata.UsedFloatingMachines = -1;
+                }
+                else
+                {
+                    license = LicenseKey.FromResponse(publicKey, response);
+
+                    // The RSA license signature covers only the license. Metadata is signed separately.
+                    metadata = response.Metadata;
+                    if (metadata != null && !metadata.VerifySignature(publicKey))
+                        return new KeyInfoResult { Result = ResultType.Error, Message = "The RSA metadata signature is invalid." };
+                }
+
+                if (license == null || license.ProductId != productId ||
+                    !string.Equals(license.Key, licenseKey, StringComparison.OrdinalIgnoreCase))
+                    throw new CryptographicException("The signed license does not match the request.");
+
+                return new KeyInfoResult { Result = ResultType.Success, LicenseKey = license, Metadata = metadata, Message = response.Message };
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is CryptographicException || ex is FormatException ||
+                ex is Newtonsoft.Json.JsonException || ex is InvalidOperationException || ex is PlatformNotSupportedException ||
+                ex is System.IO.IOException || ex is OverflowException)
+            {
+                return new KeyInfoResult { Result = ResultType.Error, Message = "The signed license response could not be verified." };
+            }
+        }
+#endif
 
 
         /// <summary>
@@ -116,6 +199,8 @@ namespace SKM.V3.Methods
             }
 
             var res = HelperMethods.SendRequestToWebAPI3<RawResponse>(parameters, "/key/activate/", token, modelVersion: 3);
+            if (res != null)
+                res.RequestServerUrl = LicenseServerUrl;
             return res;
         }
 
@@ -139,6 +224,8 @@ namespace SKM.V3.Methods
             };
 
             var res = HelperMethods.SendRequestToWebAPI3<RawResponse>(parameters, "/key/getkey/", token, modelVersion: 3);
+            if (res != null)
+                res.RequestServerUrl = LicenseServerUrl;
             return res;
         }
 

@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -685,6 +685,13 @@ namespace SKM.V3.Models
 
         public bool Metadata { get; set; }
 
+        /// <summary>
+        /// Time window in seconds for counting active floating machines with GetKey.
+        /// Set <see cref="Metadata"/> to true and use the same interval as activation.
+        /// The default of zero leaves the count unavailable.
+        /// </summary>
+        public int FloatingTimeInterval { get; set; }
+
         public SignMethod SignMethod { get; set; }
     }
 
@@ -882,8 +889,18 @@ namespace SKM.V3.Models
     /// </summary>
     public class RawResponse : BasicResult
     {
+        // Only the calling application can select the endpoint for a future refresh.
+        // Never take routing information from a response or a saved license.
+        [JsonIgnore]
+        internal string RequestServerUrl { get; set; }
+        [JsonIgnore]
+        internal int RequestFieldsToReturn { get; set; }
+
         public string LicenseKey { get; set; }
         public string Signature { get; set; }
+
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public string SignedPayload { get; set; }
 
         /// <summary>
         /// Metadata related to the license key. Note, this will not always contain value.
@@ -938,9 +955,9 @@ namespace SKM.V3.Models
         public LicenseStatus LicenseStatus { get; set; }
 
         /// <summary>
-        /// The number of active floating machine codes for a specific FloatingTimeInterval.
-        /// Tip: If you want to find the number of unused machines, subtract this value from maxNumberOfMachines. 
-        /// If overdraft is used, you need to add the maxOverdraft value to maxNumberOfMachines.
+        /// Number of active floating machines in the requested interval, or -1 if unavailable.
+        /// For GetKey, set <see cref="KeyInfoModel.Metadata"/> to true and specify
+        /// a positive <see cref="KeyInfoModel.FloatingTimeInterval"/> in seconds.
         /// </summary>
         public int UsedFloatingMachines { get; set; }
 
@@ -949,7 +966,7 @@ namespace SKM.V3.Models
         /// </summary>
         public string Signature { get; set; }
 
-#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48)
+#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48 || NET10_0_OR_GREATER)
         /// <summary>
         /// Verifies the integrity of the object (eg. it has not been changed since it was generated on the server).
         /// </summary>
@@ -957,20 +974,27 @@ namespace SKM.V3.Models
         /// <returns>True if the signature is correct and false otherwise.</returns>
         public bool VerifySignature(string RSAPublicKey)
         {
-            var rsa = RSA.Create();
-            rsa.FromXmlString(RSAPublicKey);
+            try
+            {
+                using (var rsa = RSA.Create())
+                {
+                    rsa.FromXmlString(RSAPublicKey);
+                    var verified = Internal.SecurityMethods.VerifyObject(Signature, rsa);
+                    if (verified == null)
+                        return false;
 
-            var res = Internal.SecurityMethods.VerifyObject(Signature, rsa);
-            if (res == null)
+                    var signed = JsonConvert.DeserializeObject<KeyMetadata>(verified.Object);
+                    return signed != null &&
+                        signed.ActivatedMachines == ActivatedMachines &&
+                        signed.UsedFloatingMachines == UsedFloatingMachines &&
+                        object.Equals(signed.LicenseStatus, LicenseStatus);
+                }
+            }
+            catch (Exception ex) when (ex is CryptographicException || ex is ArgumentException ||
+                ex is FormatException || ex is JsonException || ex is System.Xml.XmlException || ex is OverflowException)
+            {
                 return false;
-
-            var obj = Newtonsoft.Json.JsonConvert.DeserializeObject<KeyMetadata>(res.Object);
-
-            if (obj.ActivatedMachines != ActivatedMachines ||
-                !obj.LicenseStatus.Equals(LicenseStatus))
-                return false;
-
-            return true;
+            }
         }
 #endif
     }
