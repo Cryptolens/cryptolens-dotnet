@@ -293,8 +293,12 @@ namespace SKM.V3
                 var licenseBytes = Convert.FromBase64String(response.LicenseKey);
                 var signatureBytes = Convert.FromBase64String(response.Signature);
 
-#if NET40 || NET45 || NET46 || NET35 || NET47 || NET471 || NET48
+#if NETFRAMEWORK
+#if NET35
+                using (var rsa = SecurityMethods.CreateSha2Provider())
+#else
                 using (var rsa = new RSACryptoServiceProvider(2048))
+#endif
                 {
                     rsa.FromXmlString(RSAPubKey);
                     if (!rsa.VerifyData(licenseBytes, "SHA256", signatureBytes))
@@ -570,24 +574,8 @@ namespace SKM.V3
                 !string.Equals(refreshRequest.Key, Key, StringComparison.OrdinalIgnoreCase))
                 return null;
 
-#if NET10_0_OR_GREATER
             var result = SKM.V3.Methods.Key.GetKey(token, refreshRequest, refreshPublicKey);
             return result?.Result == ResultType.Success ? result.LicenseKey : null;
-#else
-            // Earlier targets support RSA StringSign only.
-            var response = HelperMethods.SendSignedLicenseRequest(refreshRequest, "key/getkey/", token,
-                null, null, refreshRequest.LicenseServerUrl);
-            if (response?.Result != ResultType.Success)
-                return null;
-
-            response.RequestServerUrl = refreshRequest.LicenseServerUrl;
-            var updated = FromResponse(refreshPublicKey, response);
-            if (updated == null || updated.ProductId != refreshRequest.ProductId ||
-                !string.Equals(updated.Key, refreshRequest.Key, StringComparison.OrdinalIgnoreCase))
-                return null;
-
-            return updated;
-#endif
         }
 
         /// <summary>

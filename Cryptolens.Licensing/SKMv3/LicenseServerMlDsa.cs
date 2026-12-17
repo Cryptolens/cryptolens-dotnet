@@ -22,7 +22,7 @@ namespace SKM.V3.Methods
         public static SignedResponse Activate(string serverUrl, string token, int productId, string licenseKey,
             string machineCode, int floatingTimeInterval = 0)
         {
-            var baseUrl = ValidateServerUrl(serverUrl);
+            var baseUrl = HelperMethods.ValidateServerUrl(serverUrl);
             return HelperMethods.SendRequestToWebAPI3<SignedResponse>(new MlDsaActivateModel
             {
                 LicenseServerUrl = baseUrl,
@@ -38,7 +38,7 @@ namespace SKM.V3.Methods
         /// <summary>Requests a local license response for later verification or storage.</summary>
         public static SignedResponse GetKey(string serverUrl, string token, int productId, string licenseKey)
         {
-            var baseUrl = ValidateServerUrl(serverUrl);
+            var baseUrl = HelperMethods.ValidateServerUrl(serverUrl);
             return HelperMethods.SendRequestToWebAPI3<SignedResponse>(new MlDsaKeyInfoModel
             {
                 LicenseServerUrl = baseUrl,
@@ -185,19 +185,6 @@ namespace SKM.V3.Methods
         {
             public string SignedPayload { get; set; }
             public string Signature { get; set; }
-        }
-
-        internal static string ValidateServerUrl(string serverUrl)
-        {
-            if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var address) ||
-                (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp) ||
-                !string.IsNullOrEmpty(address.UserInfo) || !string.IsNullOrEmpty(address.Query) ||
-                !string.IsNullOrEmpty(address.Fragment))
-            {
-                throw new ArgumentException("Supply an HTTP or HTTPS License Server base URL.", nameof(serverUrl));
-            }
-
-            return address.AbsoluteUri.TrimEnd('/');
         }
 
         private sealed class MlDsaActivateModel : ActivateModel

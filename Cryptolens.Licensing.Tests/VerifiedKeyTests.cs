@@ -238,7 +238,6 @@ public sealed class VerifiedKeyTests
             "{\"result\":0,\"licenseKey\":{\"F1\":false}}", "{\"result\":1}");
         WithDefaultServer(fallback, () =>
         {
-#if NET10_0_OR_GREATER
             var request = new ActivateModel
             {
                 ProductId = ProductId, Key = LicenseCode, FieldsToReturn = 7,
@@ -247,10 +246,6 @@ public sealed class VerifiedKeyTests
             var license = Key.Activate(Token, request, publicKey).LicenseKey;
             request.LicenseServerUrl = fallback.BaseUrl;
             request.FieldsToReturn = 0;
-#else
-            var raw = Key.Activate(Token, ProductId, LicenseCode, OSInfo: "", LicenseServerUrl: server.BaseUrl);
-            var license = LicenseKey.FromResponse(publicKey, raw);
-#endif
             Assert.IsNotNull(license);
             Assert.IsFalse(license.F1);
             Assert.IsTrue(license.Refresh(Token));
@@ -258,9 +253,7 @@ public sealed class VerifiedKeyTests
             StringAssert.Contains(server.Request!, "Sign=True");
             StringAssert.Contains(server.Request!, "SignMethod=StringSign");
             Assert.AreEqual(mlDsa, server.Request!.Contains("LicenseFormat=MLDsaV1", StringComparison.Ordinal));
-#if NET10_0_OR_GREATER
             StringAssert.Contains(server.Request!, "FieldsToReturn=7");
-#endif
             Assert.AreEqual(MixedCaseCode, license.Key);
             Assert.IsTrue(license.F1);
             Assert.AreEqual("Updated reseller", license.Reseller.Name);
@@ -391,9 +384,8 @@ public sealed class VerifiedKeyTests
         Assert.IsFalse(server.Request!.Contains("MachineCode=", StringComparison.Ordinal));
     }
 
-#if NET10_0_OR_GREATER
     [TestMethod]
-    public void RsaOverloadsAndConfiguredClientVerifySignedResponses()
+    public void RsaOverloadsVerifySignedResponses()
     {
         using var signer = RSA.Create(2048);
         var publicKey = signer.ToXmlString(false);
@@ -427,7 +419,6 @@ public sealed class VerifiedKeyTests
         claims["MaxNoOfMachines"] = limit;
         return SignRsaClaims(signer, claims, metadata);
     }
-#endif
 
     private static string SignRsaClaims(RSA signer, object claims, KeyMetadata? metadata)
     {
@@ -441,7 +432,6 @@ public sealed class VerifiedKeyTests
         });
     }
 
-#if NET10_0_OR_GREATER
     [TestMethod]
     [DataRow("valid", ResultType.Success)]
     [DataRow("unsigned", ResultType.Error)]
@@ -496,6 +486,7 @@ public sealed class VerifiedKeyTests
         }
     }
 
+#if NET10_0_OR_GREATER
     [TestMethod]
     [DataRow(false, 5)]
     [DataRow(true, 0)]
@@ -577,8 +568,10 @@ public sealed class VerifiedKeyTests
 
         return (publicKey, envelope);
     }
+#endif
 
     [TestMethod]
+    [DataRow("")]
     [DataRow("<NotAnRsaKey/>")]
     [DataRow("invalid-ml-dsa")]
     public void InvalidPublicKeysSendNoRequests(string publicKey)
@@ -590,6 +583,31 @@ public sealed class VerifiedKeyTests
         Assert.AreEqual(ResultType.Error, activate.Result);
         Assert.AreEqual(ResultType.Error, getKey.Result);
         Assert.IsNull(server.Request);
+    }
+
+    [TestMethod]
+    public void RsaOverloadsRejectLicensesSignedByAnotherKey()
+    {
+        using var signer = RSA.Create(2048);
+        using var other = RSA.Create(2048);
+        var publicKey = other.ToXmlString(false);
+        var envelope = RsaEnvelope(signer, null);
+
+        using var server = new LoopbackServer(200, "OK", envelope, envelope);
+        var activation = Key.Activate(Token, new ActivateModel
+        {
+            ProductId = ProductId, Key = LicenseCode, LicenseServerUrl = server.BaseUrl, OSInfo = ""
+        }, publicKey);
+        var current = Key.GetKey(Token, new KeyInfoModel
+        {
+            ProductId = ProductId, Key = LicenseCode, LicenseServerUrl = server.BaseUrl
+        }, publicKey);
+
+        foreach (var result in new[] { activation, current })
+        {
+            Assert.AreEqual(ResultType.Error, result.Result);
+            Assert.IsNull(result.LicenseKey);
+        }
     }
 
     [TestMethod]
@@ -689,6 +707,7 @@ public sealed class VerifiedKeyTests
         Assert.AreEqual(ResultType.Error, otherKey.Result);
         Assert.IsNull(otherKey.LicenseKey);
 
+#if NET10_0_OR_GREATER
         using var configuredActivateServer = new LoopbackServer(200, "OK", envelope);
         var configuredActivate = new ConfiguredKey(publicKey, serverUrl: configuredActivateServer.BaseUrl);
         Assert.AreEqual(LicenseCode, (string?)configuredActivate.Activate(Token, ProductId, MixedCaseCode, "fixture-device")["Key"]);
@@ -700,6 +719,7 @@ public sealed class VerifiedKeyTests
         using var configuredOtherServer = new LoopbackServer(200, "OK", envelope);
         var configuredOther = new ConfiguredKey(publicKey, serverUrl: configuredOtherServer.BaseUrl);
         Assert.Throws<CryptographicException>(() => configuredOther.GetKey(Token, ProductId, LicenseCode + "-other"));
+#endif
     }
 
     private static void AssertVerified(KeyInfoResult result, string publicKey, bool mlDsa, int expectedLimit)
@@ -745,5 +765,4 @@ public sealed class VerifiedKeyTests
         StringAssert.Contains(server.Request, "Metadata=True");
         Assert.AreEqual(mlDsa, server.Request.Contains("LicenseFormat=MLDsaV1", StringComparison.Ordinal));
     }
-#endif
 }

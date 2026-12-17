@@ -2,25 +2,25 @@
 
 Use the Cryptolens .NET SDK to activate and verify licenses in your application.
 
-[API reference](https://help.cryptolens.io/api/dotnet/) | [Troubleshooting](https://help.cryptolens.io/faq/index#troubleshooting-api-errors) | [Release notes](https://github.com/Cryptolens/cryptolens-dotnet/blob/master/Cryptolens.Licensing/articles/v4055.md)
+[API reference](https://help.cryptolens.io/api/dotnet/) | [Troubleshooting](https://help.cryptolens.io/faq/index#troubleshooting-api-errors) | [Release notes](https://github.com/Cryptolens/cryptolens-dotnet/releases)
 
 ## Getting started
 
 On Windows, install [Cryptolens.Licensing](https://www.nuget.org/packages/Cryptolens.Licensing/).
 
 ```shell
-dotnet add package Cryptolens.Licensing --version 4.0.55
+dotnet add package Cryptolens.Licensing --version 4.0.56
 ```
 
 For Linux, macOS, Unity or Mono, use [Cryptolens.Licensing.CrossPlatform](https://www.nuget.org/packages/Cryptolens.Licensing.CrossPlatform/).
 
 ```shell
-dotnet add package Cryptolens.Licensing.CrossPlatform --version 4.0.55
+dotnet add package Cryptolens.Licensing.CrossPlatform --version 4.0.56
 ```
 
 ### Activate a license
 
-On .NET 10 or later, pass your public key to `Key.Activate` to verify the response. For RSA, copy the XML public key from the [Quick Start guide](https://app.cryptolens.io/docs/api/v3/QuickStart). For ML-DSA-44, copy the one-line publisher public key from [Account Security](https://app.cryptolens.io/Security#license-signing-keys).
+Pass your public key as the third argument to `Key.Activate` or `Key.GetKey`. Both methods verify the signature and check that the product ID and license key match the request. For RSA, copy the XML public key from the [Quick Start guide](https://app.cryptolens.io/docs/api/v3/QuickStart). For ML-DSA-44 on .NET 10 or later, copy the one-line publisher public key from [Account Security](https://app.cryptolens.io/Security#license-signing-keys).
 
 Use an access token with **Activate** permission. If you restrict the fields returned by the API, keep the **Key** field visible.
 
@@ -61,8 +61,9 @@ var license = result.LicenseKey;
 
 ## Compatibility
 
-- **.NET 10 and later** support the public key overloads in both packages. Check `LicenseServerMlDsa.IsSupported` before choosing ML-DSA-44 on a device.
-- **.NET Framework and .NET Standard 2.0** can use the existing RSA methods. When using the older overloads, verify the license and any separately signed metadata explicitly. RSA metadata verification is available on .NET Framework 4.6 and later and .NET Standard 2.0.
+- With SDK 4.0.56 or later, you can pass your **RSA public key** to `Key.Activate` and `Key.GetKey` on all supported .NET targets. In 4.0.55, these overloads require .NET 10 or later.
+- **ML-DSA-44** requires .NET 10 or later and operating system support. Check `LicenseServerMlDsa.IsSupported` before choosing ML-DSA-44 on a device.
+- **Existing RSA integrations** can keep their current calls. If you use the two-argument overloads, request a signed response and verify the license and any separately signed metadata explicitly.
 - **Unity and Mono** can use the [cross-platform package](https://help.cryptolens.io/getting-started/unity), which omits System.Management. To build it from source, use `Cryptolens.Licensing.CrossPlatform.csproj`.
 
 ## Other settings

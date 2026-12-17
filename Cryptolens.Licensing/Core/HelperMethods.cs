@@ -58,6 +58,19 @@ namespace SKM.V3.Internal
             return SendRequestToWebAPI3<T>(inputParameters, typeOfAction, token, modelVersion, null, null, null);
         }
 
+        internal static string ValidateServerUrl(string serverUrl)
+        {
+            if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var address) ||
+                (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp) ||
+                !string.IsNullOrEmpty(address.UserInfo) || !string.IsNullOrEmpty(address.Query) ||
+                !string.IsNullOrEmpty(address.Fragment))
+            {
+                throw new ArgumentException("Supply an HTTP or HTTPS License Server base URL.", nameof(serverUrl));
+            }
+
+            return address.AbsoluteUri.TrimEnd('/');
+        }
+
         internal static RawResponse SendSignedLicenseRequest(RequestModel parameters, string action, string token,
             string licenseFormat, string activationOsInfo, string serverUrl)
         {

@@ -27,7 +27,7 @@ namespace SKM.V3.Methods
         {
             this.algorithm = ValidatePublicKey(publicKey, algorithm);
             this.publicKey = publicKey;
-            this.serverUrl = LicenseServerMlDsa.ValidateServerUrl(serverUrl);
+            this.serverUrl = HelperMethods.ValidateServerUrl(serverUrl);
         }
 
         internal static LicenseSignatureAlgorithm ValidatePublicKey(string publicKey,
@@ -43,8 +43,7 @@ namespace SKM.V3.Methods
 
             if (algorithm == LicenseSignatureAlgorithm.Rsa)
             {
-                using var rsa = RSA.Create();
-                rsa.ImportParameters(SecurityMethods.FromXMLString(publicKey));
+                SecurityMethods.ValidateRsaPublicKey(publicKey);
             }
             else if (algorithm == LicenseSignatureAlgorithm.MlDsa44)
             {

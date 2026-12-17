@@ -6,9 +6,9 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Company>Cryptolens AB</Company>
     <Authors>Cryptolens AB</Authors>
-    <Version>4.0.55</Version>
-    <AssemblyVersion>4.0.55.1</AssemblyVersion>
-    <FileVersion>4.0.55.1</FileVersion>
+    <Version>4.0.56</Version>
+    <AssemblyVersion>4.0.56.1</AssemblyVersion>
+    <FileVersion>4.0.56.1</FileVersion>
     <Description>An API documentation can be found at https://help.cryptolens.io/api/dotnet/.
 
 This is a client API that serves as an interface to Devolens (formerly Cryptolens) Web API (app.cryptolens.io/docs/api/).
@@ -24,7 +24,7 @@ This library is aimed at users who plan to target environments other than Window
 	  <AssemblyOriginatorKeyFile>..\cryptolens.snk</AssemblyOriginatorKeyFile>
 
 	  <PackageTags>licensing system, SKGL, serial key management, http://app.cryptolens.io/ , skgl extension, SKM Client API, cryptolens</PackageTags>
-    <PackageReleaseNotes>Verify RSA and ML-DSA-44 licenses with Key.Activate and Key.GetKey on .NET 10. Refresh keeps verified licenses signed. GetFloatingLicenseInformation now throws ArgumentException when the machine limit is zero or hidden, or usage is unavailable. Use TryGetFloatingLicenseInformation to handle unknown seat counts.</PackageReleaseNotes>
+    <PackageReleaseNotes>You can now pass your RSA public key to Key.Activate and Key.GetKey on all supported .NET targets, including .NET Framework 3.5 and .NET Standard 2.0. The SDK verifies the signature and checks that the product ID and license key match the request. ML-DSA-44 still requires .NET 10 or later and operating system support.</PackageReleaseNotes>
 
 
   <PackageLicenseFile>LICENSE</PackageLicenseFile>
