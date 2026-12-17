@@ -966,7 +966,6 @@ namespace SKM.V3.Models
         /// </summary>
         public string Signature { get; set; }
 
-#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48 || NET10_0_OR_GREATER)
         /// <summary>
         /// Verifies the integrity of the object (eg. it has not been changed since it was generated on the server).
         /// </summary>
@@ -976,7 +975,11 @@ namespace SKM.V3.Models
         {
             try
             {
+#if NET35
+                using (var rsa = Internal.SecurityMethods.CreateSha2Provider())
+#else
                 using (var rsa = RSA.Create())
+#endif
                 {
                     rsa.FromXmlString(RSAPublicKey);
                     var verified = Internal.SecurityMethods.VerifyObject(Signature, rsa);
@@ -996,7 +999,6 @@ namespace SKM.V3.Models
                 return false;
             }
         }
-#endif
     }
 
     public class MachineLockLimit : KeyLockModel

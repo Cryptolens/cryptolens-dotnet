@@ -10,12 +10,34 @@ using System.Xml;
 namespace SKM.V3.Internal
 {
     /// <summary>
-    /// These methods require .NET Framework 4.6 or .NET Standard.
+    /// Helpers for importing RSA public keys and verifying signed data.
     /// </summary>
     public class SecurityMethods
     {
+#if NET35
+        internal static RSACryptoServiceProvider CreateSha2Provider()
+        {
+            // The default .NET 3.5 provider may lack SHA-256 and SHA-512 support.
+            const int provRsaAes = 24;
+            return new RSACryptoServiceProvider(2048, new CspParameters(provRsaAes))
+            {
+                PersistKeyInCsp = false
+            };
+        }
+#endif
 
-#if (NET46 || NETSTANDARD2_0 || NET47 || NET471 || NET48 || NET10_0_OR_GREATER)
+        internal static void ValidateRsaPublicKey(string publicKey)
+        {
+            using (var rsa = RSA.Create())
+            {
+#if NETFRAMEWORK
+                rsa.FromXmlString(publicKey);
+#else
+                rsa.ImportParameters(FromXMLString(publicKey));
+#endif
+            }
+        }
+
         public static VerificationResult VerifyObject(string signature, RSA rsa)
         {
             if (string.IsNullOrEmpty(signature))
@@ -29,12 +51,20 @@ namespace SKM.V3.Internal
             var dataBytes = Convert.FromBase64String(obj.Data);
             var sigBytes = Convert.FromBase64String(obj.Signature);
 
+#if NET35
+            var provider = rsa as RSACryptoServiceProvider;
+            if (provider == null || !provider.VerifyData(dataBytes, "SHA512", sigBytes))
+                return null;
+
+            var signDate = new DateTime(1970, 1, 1).AddSeconds(obj.Date).Date;
+#else
             if (!rsa.VerifyData(dataBytes, sigBytes, HashAlgorithmName.SHA512, RSASignaturePadding.Pkcs1))
                 return null;
 
-            return new VerificationResult { Object = UTF8Encoding.UTF8.GetString(dataBytes), SignDate = DateTimeOffset.FromUnixTimeSeconds(obj.Date).Date };
-        }
+            var signDate = DateTimeOffset.FromUnixTimeSeconds(obj.Date).Date;
 #endif
+            return new VerificationResult { Object = Encoding.UTF8.GetString(dataBytes), SignDate = signDate };
+        }
 
 #if (NETSTANDARD2_0 || NET47 || NET471 || NET48 || NET10_0_OR_GREATER)
 
