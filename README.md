@@ -2,20 +2,20 @@
 
 Use the Cryptolens .NET SDK to activate and verify licenses in your application.
 
-[API reference](https://help.cryptolens.io/api/dotnet/) | [Troubleshooting](https://help.cryptolens.io/faq/index#troubleshooting-api-errors) | [Release notes](https://github.com/Cryptolens/cryptolens-dotnet/blob/master/Cryptolens.Licensing/articles/v4055.md)
+[API reference](https://help.cryptolens.io/api/dotnet/) | [Troubleshooting](https://help.cryptolens.io/faq/index#troubleshooting-api-errors) | [Release notes](https://github.com/Cryptolens/cryptolens-dotnet/releases)
 
 ## Getting started
 
 On Windows, install [Cryptolens.Licensing](https://www.nuget.org/packages/Cryptolens.Licensing/).
 
 ```shell
-dotnet add package Cryptolens.Licensing --version 4.0.55
+dotnet add package Cryptolens.Licensing --version 4.0.56
 ```
 
 For Linux, macOS, Unity or Mono, use [Cryptolens.Licensing.CrossPlatform](https://www.nuget.org/packages/Cryptolens.Licensing.CrossPlatform/).
 
 ```shell
-dotnet add package Cryptolens.Licensing.CrossPlatform --version 4.0.55
+dotnet add package Cryptolens.Licensing.CrossPlatform --version 4.0.56
 ```
 
 ### Activate a license
@@ -61,7 +61,7 @@ var license = result.LicenseKey;
 
 ## Compatibility
 
-- **RSA** works with the public key overloads on .NET 10 and later in both 4.0.55 packages. Building from this branch also enables these calls on .NET Framework 3.5, .NET Framework 4.6 and later, and .NET Standard 2.0, including apps targeting .NET 6 through 9.
+- With SDK 4.0.56 or later, you can pass your **RSA public key** to `Key.Activate` and `Key.GetKey` on all supported .NET targets. In 4.0.55, these overloads require .NET 10 or later.
 - **ML-DSA-44** requires .NET 10 or later and operating system support. Check `LicenseServerMlDsa.IsSupported` before choosing ML-DSA-44 on a device.
 - **Existing RSA integrations** can keep their current calls. If you use the two-argument overloads, request a signed response and verify the license and any separately signed metadata explicitly.
 - **Unity and Mono** can use the [cross-platform package](https://help.cryptolens.io/getting-started/unity), which omits System.Management. To build it from source, use `Cryptolens.Licensing.CrossPlatform.csproj`.
